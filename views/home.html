@@ -15,8 +15,10 @@
       </a>
       <nav class="nav-links">
         <a href="#features" class="nav-link">Features</a>
-        <a href="#privacy" class="nav-link">Private Workspaces</a>
-        <a href="#workflow" class="nav-link">Clinical Workflow</a>
+        <a href="/about" class="nav-link">About Us</a>
+        <a href="/story" class="nav-link">Our Story</a>
+        <a href="/contact" class="nav-link">Contact Us</a>
+        <a href="/privacy" class="nav-link">Privacy Policy</a>
       </nav>
       <div class="nav-actions" id="nav-auth-actions">
         <a href="/login" class="btn">Sign In</a>
@@ -123,47 +125,15 @@
   </main>
 
   <footer class="portal-footer">
+    <div class="footer-links">
+      <a href="/about">About Us</a>
+      <a href="/story">Our Story</a>
+      <a href="/contact">Contact Us</a>
+      <a href="/privacy">Privacy Policy</a>
+    </div>
     RxPad — Digital Clinical Prescription Platform · Created with love by <strong>Dr. Bulbul Ahmed</strong>
   </footer>
 
-  <script>
-    (async function hydrateNav() {
-      try {
-        const res = await fetch('/api/auth/me', { credentials: 'same-origin' });
-        const data = await res.json();
-        if (!data || !data.authenticated) return;
-
-        const nav = document.getElementById('nav-auth-actions');
-        const heroCta = document.getElementById('hero-cta-actions');
-        const isAdmin = data.user && data.user.role === 'admin';
-        const displayName = data.user.fullName || data.user.email;
-
-        nav.innerHTML = `
-          <span class="badge ${isAdmin ? 'badge-admin' : 'badge-user'}">${isAdmin ? 'Admin' : 'Tenant'}: ${escapeHtml(displayName)}</span>
-          ${isAdmin ? '<a href="/admin" class="btn btn-accent btn-sm">Admin Console</a>' : ''}
-          <a href="/rx" class="btn btn-primary btn-sm">Open RxPad</a>
-          <button type="button" id="home-logout-btn" class="btn btn-sm">Logout</button>
-        `;
-
-        heroCta.innerHTML = `
-          <a href="/rx" class="btn btn-primary btn-lg">Open RxPad Workspace</a>
-          ${isAdmin ? '<a href="/admin" class="btn btn-accent btn-lg">Open Admin Console</a>' : ''}
-        `;
-
-        document.getElementById('home-logout-btn').addEventListener('click', async () => {
-          await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
-          window.location.reload();
-        });
-      } catch (e) {
-        // Ignore when checking session
-      }
-    })();
-
-    function escapeHtml(str) {
-      return String(str || '').replace(/[&<>"']/g, (c) => ({
-        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
-      }[c]));
-    }
-  </script>
+  <script src="/js/portal-nav.js"></script>
 </body>
 </html>

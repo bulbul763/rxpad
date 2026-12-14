@@ -183,6 +183,15 @@ async function initDatabase() {
       );
 
       CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_logs(created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS contact_messages (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        email TEXT NOT NULL,
+        subject TEXT NOT NULL DEFAULT '',
+        message TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
     `);
 
     await seedAdminIfMissing(db);

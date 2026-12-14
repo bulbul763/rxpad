@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Privacy Policy — RxPad</title>
+  <link rel="stylesheet" href="/css/portal.css" />
+</head>
+<body>
+  <header class="portal-nav">
+    <div class="portal-nav-inner">
+      <a href="/" class="brand">
+        <span class="brand-mark">℞</span>
+        <span>Rx<span class="brand-accent">Pad</span></span>
+      </a>
+      <nav class="nav-links">
+        <a href="/" class="nav-link">Home</a>
+        <a href="/about" class="nav-link">About Us</a>
+        <a href="/story" class="nav-link">Our Story</a>
+        <a href="/contact" class="nav-link">Contact Us</a>
+        <a href="/privacy" class="nav-link">Privacy Policy</a>
+      </nav>
+      <div class="nav-actions" id="nav-auth-actions">
+        <a href="/login" class="btn">Sign In</a>
+        <a href="/register" class="btn btn-primary">Register Clinic / Doctor</a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="page-hero">
+      <div class="hero-badge">Privacy Policy</div>
+      <h1>How RxPad protects doctor and patient data.</h1>
+      <p>Clear principles on workspace isolation, password security, and shared prescription links.</p>
+    </section>
+
+    <section class="content-wrap">
+      <article class="content-card">
+        <h2>1. Workspace Isolation</h2>
+        <p>
+          Each registered doctor or clinic account operates inside its own isolated workspace. Patient profiles, prescription history, custom medicines, uploaded clinic logos, signatures, and treatment templates belong strictly to that account and are never visible to other doctors.
+        </p>
+
+        <h2>2. Data We Store</h2>
+        <ul>
+          <li><strong>Account Information:</strong> Name, email, clinic name, phone, and registration number provided during sign-up or profile updates.</li>
+          <li><strong>Clinical Records:</strong> Patient demographics, complaints, examination notes, investigations, diagnoses, medicines, and advice entered by the prescribing doctor.</li>
+          <li><strong>Contact Inquiries:</strong> Messages submitted voluntarily through the <a href="/contact">Contact Us</a> form.</li>
+        </ul>
+
+        <h2>3. Authentication &amp; Security</h2>
+        <p>
+          Account passwords are stored as salted cryptographic hashes and are never stored or transmitted in plain text. Active sessions use HTTP-only cookies, and suspended accounts are immediately blocked from accessing clinical records.
+        </p>
+
+        <h2>4. Public Prescription Sharing</h2>
+        <p>
+          Prescriptions remain private by default. A prescription is only accessible via a public URL or QR code when the doctor explicitly clicks <strong>Share</strong>, which generates a random, unguessable share link containing only the prescription view and public clinic header details.
+        </p>
+
+        <h2>5. Data Export &amp; Deletion</h2>
+        <p>
+          Doctors can export a full JSON backup of their patients, prescriptions, and settings anytime from <strong>Settings → Database</strong>, or clear their workspace data when needed. For account deletion or privacy inquiries, please reach out via <a href="/contact">Contact Us</a>.
+        </p>
+      </article>
+    </section>
+  </main>
+
+  <footer class="portal-footer">
+    <div class="footer-links">
+      <a href="/about">About Us</a>
+      <a href="/story">Our Story</a>
+      <a href="/contact">Contact Us</a>
+      <a href="/privacy">Privacy Policy</a>
+    </div>
+    RxPad — Digital Clinical Prescription Platform · Created with love by <strong>Dr. Bulbul Ahmed</strong>
+  </footer>
+
+  <script src="/js/portal-nav.js"></script>
+</body>
+</html>

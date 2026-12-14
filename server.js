@@ -1073,6 +1073,26 @@ async function handleApi(req, res, pathname) {
     });
   }
 
+  if (pathname === '/api/public/contact' && method === 'POST') {
+    const body = await readJsonBody(req);
+    const name = String(body.name || '').trim();
+    const email = String(body.email || '').trim();
+    const subject = String(body.subject || '').trim();
+    const message = String(body.message || '').trim();
+
+    if (!name) return sendJson(res, 400, { error: 'Please enter your name.' });
+    if (!isValidEmail(email)) return sendJson(res, 400, { error: 'Please enter a valid email address.' });
+    if (message.length < 5) return sendJson(res, 400, { error: 'Please enter a brief message.' });
+
+    const now = new Date().toISOString();
+    await db.execute({
+      sql: 'INSERT INTO contact_messages (name, email, subject, message, created_at) VALUES (?, ?, ?, ?, ?)',
+      args: [name, email, subject, message, now]
+    });
+    await writeAuditLog(db, null, null, 'public.contact_submitted', `Contact message from ${email}: ${subject || '(no subject)'}`);
+    return sendJson(res, 201, { ok: true, message: 'Thank you! Your message has been received.' });
+  }
+
   return sendJson(res, 404, { error: 'API route not found' });
 }
 
@@ -1102,6 +1122,18 @@ async function handleRequest(req, res) {
   // Page routes
   if (pathname === '/' || pathname === '/home' || pathname === '/home.html') {
     return sendFile(res, path.join(ROOT_DIR, 'views', 'home.html'), { 'Cache-Control': 'no-store' });
+  }
+  if (pathname === '/about' || pathname === '/about-us') {
+    return sendFile(res, path.join(ROOT_DIR, 'views', 'about.html'), { 'Cache-Control': 'no-store' });
+  }
+  if (pathname === '/story' || pathname === '/our-story') {
+    return sendFile(res, path.join(ROOT_DIR, 'views', 'story.html'), { 'Cache-Control': 'no-store' });
+  }
+  if (pathname === '/contact' || pathname === '/contact-us') {
+    return sendFile(res, path.join(ROOT_DIR, 'views', 'contact.html'), { 'Cache-Control': 'no-store' });
+  }
+  if (pathname === '/privacy' || pathname === '/privacy-policy') {
+    return sendFile(res, path.join(ROOT_DIR, 'views', 'privacy.html'), { 'Cache-Control': 'no-store' });
   }
 
   if (pathname === '/login' || pathname === '/login.html') {

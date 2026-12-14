@@ -258,10 +258,90 @@ a:hover { text-decoration: underline; }
   flex-shrink: 0;
   border-top: 1px solid var(--border);
   background: var(--surface);
-  padding: 20px;
+  padding: 18px 20px;
   text-align: center;
   color: var(--muted);
   font-size: 12.5px;
+}
+.footer-links {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  margin-bottom: 8px;
+}
+.footer-links a {
+  color: var(--muted);
+  font-weight: 600;
+}
+.footer-links a:hover { color: var(--primary-dark); }
+
+/* Content Pages (About, Story, Contact, Privacy) */
+.page-hero {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 42px 20px 18px;
+  text-align: center;
+}
+.page-hero h1 {
+  margin: 0 0 10px;
+  font-size: clamp(26px, 3.6vw, 38px);
+  letter-spacing: -0.025em;
+}
+.page-hero p {
+  margin: 0 auto;
+  max-width: 660px;
+  font-size: 15.5px;
+  color: var(--muted);
+}
+.content-wrap {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 12px 20px 56px;
+  display: grid;
+  gap: 18px;
+}
+.content-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 24px;
+  box-shadow: 0 2px 12px rgba(20, 40, 38, 0.04);
+}
+.content-card h2 { margin: 0 0 10px; font-size: 19px; color: var(--primary-dark); }
+.content-card h3 { margin: 16px 0 6px; font-size: 15.5px; }
+.content-card p { margin: 0 0 10px; color: var(--ink); }
+.content-card p:last-child { margin-bottom: 0; }
+.content-card ul { margin: 6px 0 10px; padding-left: 20px; display: grid; gap: 6px; }
+.story-timeline { display: grid; gap: 14px; }
+.story-step {
+  display: grid;
+  grid-template-columns: 92px 1fr;
+  gap: 14px;
+  align-items: start;
+  padding: 16px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.story-step-tag {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--primary-dark);
+  background: var(--primary-tint);
+  padding: 4px 10px;
+  border-radius: 999px;
+  text-align: center;
+}
+.contact-grid {
+  display: grid;
+  grid-template-columns: 1fr 1.25fr;
+  gap: 18px;
+  align-items: start;
+}
+@media (max-width: 760px) {
+  .contact-grid { grid-template-columns: 1fr; }
+  .story-step { grid-template-columns: 1fr; }
 }
 
 /* Auth pages */

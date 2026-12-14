@@ -93,6 +93,30 @@ test('Public pages load and protected routes redirect/reject when unauthenticate
   assert.equal(reg.status, 200);
   assert.match(reg.text, /Create your Doctor Account/);
 
+  for (const [route, titleMatch] of [
+    ['/about', /About Us/],
+    ['/story', /Our Story/],
+    ['/contact', /Contact Us/],
+    ['/privacy', /Privacy Policy/]
+  ]) {
+    const page = await req(route);
+    assert.equal(page.status, 200, `Expected 200 for ${route}`);
+    assert.match(page.text, titleMatch);
+  }
+
+  const badContact = await req('/api/public/contact', {
+    method: 'POST',
+    body: { name: 'Test', email: 'bad', message: 'hi' }
+  });
+  assert.equal(badContact.status, 400);
+
+  const okContact = await req('/api/public/contact', {
+    method: 'POST',
+    body: { name: 'Dr. Test', email: 'test@clinic.com', subject: 'Hello', message: 'Great app!' }
+  });
+  assert.equal(okContact.status, 201);
+  assert.equal(okContact.json.ok, true);
+
   const appUnauth = await req('/rx');
   assert.equal(appUnauth.status, 302);
   assert.match(appUnauth.headers.get('location'), /^\/login/);

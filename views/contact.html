@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Contact Us — RxPad</title>
+  <link rel="stylesheet" href="/css/portal.css" />
+</head>
+<body>
+  <header class="portal-nav">
+    <div class="portal-nav-inner">
+      <a href="/" class="brand">
+        <span class="brand-mark">℞</span>
+        <span>Rx<span class="brand-accent">Pad</span></span>
+      </a>
+      <nav class="nav-links">
+        <a href="/" class="nav-link">Home</a>
+        <a href="/about" class="nav-link">About Us</a>
+        <a href="/story" class="nav-link">Our Story</a>
+        <a href="/contact" class="nav-link">Contact Us</a>
+        <a href="/privacy" class="nav-link">Privacy Policy</a>
+      </nav>
+      <div class="nav-actions" id="nav-auth-actions">
+        <a href="/login" class="btn">Sign In</a>
+        <a href="/register" class="btn btn-primary">Register Clinic / Doctor</a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="page-hero">
+      <div class="hero-badge">Contact Us</div>
+      <h1>Questions, clinic onboarding, or feedback?</h1>
+      <p>Send us a message and we will get back to you as soon as possible.</p>
+    </section>
+
+    <section class="content-wrap">
+      <div class="contact-grid">
+        <article class="content-card">
+          <h2>Reach Out</h2>
+          <p>Whether you are setting up RxPad for your personal chamber, requesting a feature, or reporting an issue, we'd love to hear from you.</p>
+          <h3>Support &amp; Onboarding</h3>
+          <ul>
+            <li><strong>Account Help:</strong> Password resets, clinic workspace setup, and account activation.</li>
+            <li><strong>Clinical Feedback:</strong> Medicine database updates, advice templates, and print layout suggestions.</li>
+            <li><strong>Creator:</strong> Dr. Bulbul Ahmed</li>
+          </ul>
+        </article>
+
+        <article class="content-card">
+          <h2>Send a Message</h2>
+          <div id="contact-alert" class="alert hidden"></div>
+          <form id="contact-form" class="form-grid" novalidate>
+            <div class="field">
+              <label for="c-name">Your Name *</label>
+              <input type="text" id="c-name" placeholder="Dr. ..." required />
+            </div>
+            <div class="field">
+              <label for="c-email">Email Address *</label>
+              <input type="email" id="c-email" placeholder="you@clinic.com" required />
+            </div>
+            <div class="field">
+              <label for="c-subject">Subject</label>
+              <input type="text" id="c-subject" placeholder="Clinic onboarding, feedback, or question" />
+            </div>
+            <div class="field">
+              <label for="c-message">Message *</label>
+              <textarea id="c-message" rows="4" placeholder="Write your message here…" required></textarea>
+            </div>
+            <button type="submit" id="c-submit" class="btn btn-primary btn-lg">Send Message</button>
+          </form>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <footer class="portal-footer">
+    <div class="footer-links">
+      <a href="/about">About Us</a>
+      <a href="/story">Our Story</a>
+      <a href="/contact">Contact Us</a>
+      <a href="/privacy">Privacy Policy</a>
+    </div>
+    RxPad — Digital Clinical Prescription Platform · Created with love by <strong>Dr. Bulbul Ahmed</strong>
+  </footer>
+
+  <script src="/js/portal-nav.js"></script>
+  <script>
+    const cForm = document.getElementById('contact-form');
+    const cAlert = document.getElementById('contact-alert');
+    const cBtn = document.getElementById('c-submit');
+
+    function showContactAlert(msg, type) {
+      cAlert.textContent = msg;
+      cAlert.className = `alert alert-${type}`;
+      cAlert.classList.remove('hidden');
+    }
+
+    cForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      cAlert.classList.add('hidden');
+      const payload = {
+        name: document.getElementById('c-name').value.trim(),
+        email: document.getElementById('c-email').value.trim(),
+        subject: document.getElementById('c-subject').value.trim(),
+        message: document.getElementById('c-message').value.trim()
+      };
+
+      cBtn.disabled = true;
+      cBtn.textContent = 'Sending…';
+      try {
+        const res = await fetch('/api/public/contact', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          showContactAlert(data.error || 'Could not send message.', 'error');
+        } else {
+          showContactAlert(data.message || 'Thank you! Your message has been sent.', 'success');
+          cForm.reset();
+        }
+      } catch {
+        showContactAlert('Network error while sending message.', 'error');
+      } finally {
+        cBtn.disabled = false;
+        cBtn.textContent = 'Send Message';
+      }
+    });
+  </script>
+</body>
+</html>
