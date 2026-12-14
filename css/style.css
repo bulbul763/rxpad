@@ -193,7 +193,9 @@ textarea { resize: vertical; font-family: var(--font-ui); }
   box-shadow: var(--shadow);
 }
 .panel-title { margin: 0 0 10px; font-size: 13.5px; text-transform: uppercase; letter-spacing: .04em; color: var(--primary-dark); border-bottom: 2px solid var(--primary-tint); padding-bottom: 6px; }
+.panel-caret { display: inline-block; margin-right: 5px; }
 @media (max-width: 767px) {
+  .panel-caret { display: none; }
   [data-mobile-collapsible] > .panel-title {
     cursor: pointer;
     user-select: none;

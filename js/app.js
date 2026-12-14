@@ -1694,7 +1694,10 @@ function togglePanelCollapse(toggleId, bodyId) {
   const body = document.getElementById(bodyId);
   const toggle = document.getElementById(toggleId);
   const collapsed = body.classList.toggle('hidden');
-  toggle.textContent = toggle.textContent.replace(/^./, collapsed ? '▸' : '▾');
+  const caret = toggle ? toggle.querySelector('.panel-caret') : null;
+  if (caret) {
+    caret.textContent = collapsed ? '▸' : '▾';
+  }
 }
 
 function wireMobilePanelCollapse() {
@@ -1850,7 +1853,8 @@ async function buildDiagnosisUI() {
       const toggle = document.getElementById('diagnosis-toggle');
       if (catWrap.classList.contains('hidden')) {
         catWrap.classList.remove('hidden');
-        toggle.textContent = toggle.textContent.replace(/^./, '▾');
+        const caret = toggle ? toggle.querySelector('.panel-caret') : null;
+        if (caret) caret.textContent = '▾';
       }
     }
     wrap.querySelectorAll('.diagnosis-category').forEach((catEl) => {
