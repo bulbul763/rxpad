@@ -144,6 +144,17 @@ async function initDatabase() {
         FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
       );
 
+      CREATE TABLE IF NOT EXISTS rx_shares (
+        token TEXT PRIMARY KEY,
+        tenant_id TEXT NOT NULL,
+        rx_id TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        revoked_at TEXT,
+        FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_rx_shares_tenant_rx ON rx_shares(tenant_id, rx_id);
+
       CREATE TABLE IF NOT EXISTS audit_logs (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         actor_tenant_id TEXT,

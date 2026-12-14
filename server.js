@@ -9,6 +9,28 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { URL } = require('url');
+const QRCode = require('qrcode');
+
+function loadEnvFile(envPath) {
+  if (!fs.existsSync(envPath)) return;
+  const raw = fs.readFileSync(envPath, 'utf8');
+  for (const line of raw.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    const eq = trimmed.indexOf('=');
+    if (eq <= 0) continue;
+    const key = trimmed.slice(0, eq).trim();
+    let val = trimmed.slice(eq + 1).trim();
+    if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+      val = val.slice(1, -1);
+    }
+    if (process.env[key] === undefined) {
+      process.env[key] = val;
+    }
+  }
+}
+
+loadEnvFile(path.join(__dirname, '.env'));
 
 const {
   getDbClient,
@@ -292,6 +314,14 @@ async function requireAdminApi(req, res) {
   return ctx;
 }
 
+function getBaseUrl(req) {
+  const configured = (process.env.BASE_URL || process.env.APP_BASE_URL || '').trim().replace(/\/+$/, '');
+  if (configured) return configured;
+  const proto = String(req.headers['x-forwarded-proto'] || 'http').split(',')[0].trim();
+  const host = req.headers['x-forwarded-host'] || req.headers.host || `localhost:${PORT}`;
+  return `${proto}://${host}`;
+}
+
 async function handleApi(req, res, pathname) {
   const db = getDbClient();
   const method = req.method.toUpperCase();
@@ -515,6 +545,106 @@ async function handleApi(req, res, pathname) {
     return sendJson(res, 200, { id: candidate });
   }
 
+  // ---------------- PUBLIC SHARE API ----------------
+  const publicShareMatch = pathname.match(/^\/api\/public\/share\/([a-zA-Z0-9_-]+)$/);
+  if (publicShareMatch && method === 'GET') {
+    const token = publicShareMatch[1];
+    const shareRes = await db.execute({
+      sql: 'SELECT token, tenant_id, rx_id, created_at FROM rx_shares WHERE token = ? AND revoked_at IS NULL LIMIT 1',
+      args: [token]
+    });
+    if (shareRes.rows.length === 0) {
+      return sendJson(res, 404, { error: 'Shared prescription not found or link has expired.' });
+    }
+    const shareRow = shareRes.rows[0];
+    const rxRes = await db.execute({
+      sql: 'SELECT data FROM prescriptions WHERE tenant_id = ? AND id = ? LIMIT 1',
+      args: [shareRow.tenant_id, shareRow.rx_id]
+    });
+    if (rxRes.rows.length === 0) {
+      return sendJson(res, 404, { error: 'This prescription is no longer available.' });
+    }
+    const rx = JSON.parse(rxRes.rows[0].data);
+
+    let patient = null;
+    if (rx.patientId) {
+      const pRes = await db.execute({
+        sql: 'SELECT data FROM patients WHERE tenant_id = ? AND id = ? LIMIT 1',
+        args: [shareRow.tenant_id, rx.patientId]
+      });
+      if (pRes.rows.length > 0) patient = JSON.parse(pRes.rows[0].data);
+    }
+
+    let publicSettings = {};
+    const setRes = await db.execute({
+      sql: "SELECT data FROM tenant_kv WHERE tenant_id = ? AND store = 'settings' AND item_key = 'app' LIMIT 1",
+      args: [shareRow.tenant_id]
+    });
+    if (setRes.rows.length > 0) {
+      const fullSettings = JSON.parse(setRes.rows[0].data)?.value || {};
+      publicSettings = {
+        doctorProfile: fullSettings.doctorProfile || {},
+        prescriptionSettings: fullSettings.prescriptionSettings || {},
+        printTypography: fullSettings.printTypography || {},
+        watermark: fullSettings.watermark || {},
+        footer: fullSettings.footer || {},
+        customFooter: fullSettings.customFooter || {}
+      };
+    }
+
+    return sendJson(res, 200, {
+      token: shareRow.token,
+      sharedAt: shareRow.created_at,
+      prescription: rx,
+      patient,
+      settings: publicSettings
+    });
+  }
+
+  // Create or get public share link + QR SVG for a prescription
+  const rxShareMatch = pathname.match(/^\/api\/db\/prescriptions\/([^/]+)\/share$/);
+  if (rxShareMatch && method === 'POST') {
+    const ctx = await requireAuthApi(req, res);
+    if (!ctx) return;
+    const rxId = decodeURIComponent(rxShareMatch[1]);
+    const tid = ctx.effectiveTenantId;
+
+    const rxCheck = await db.execute({
+      sql: 'SELECT id FROM prescriptions WHERE tenant_id = ? AND id = ? LIMIT 1',
+      args: [tid, rxId]
+    });
+    if (rxCheck.rows.length === 0) {
+      return sendJson(res, 404, { error: 'Prescription not found.' });
+    }
+
+    let token;
+    const existingShare = await db.execute({
+      sql: 'SELECT token FROM rx_shares WHERE tenant_id = ? AND rx_id = ? AND revoked_at IS NULL LIMIT 1',
+      args: [tid, rxId]
+    });
+    if (existingShare.rows.length > 0) {
+      token = existingShare.rows[0].token;
+    } else {
+      token = crypto.randomBytes(16).toString('base64url');
+      await db.execute({
+        sql: 'INSERT INTO rx_shares (token, tenant_id, rx_id, created_at, revoked_at) VALUES (?, ?, ?, ?, NULL)',
+        args: [token, tid, rxId, new Date().toISOString()]
+      });
+      await writeAuditLog(db, ctx.user.id, tid, 'rx.shared', `Created public share link for ${rxId}`);
+    }
+
+    const sharePath = `/share/${token}`;
+    const shareUrl = `${getBaseUrl(req)}${sharePath}`;
+    const qrSvg = await QRCode.toString(shareUrl, {
+      type: 'svg',
+      margin: 2,
+      width: 220,
+      color: { dark: '#17262a', light: '#ffffff' }
+    });
+
+    return sendJson(res, 200, { token, sharePath, shareUrl, qrSvg });
+  }
+
   // Delete all data for current tenant
   if (pathname === '/api/db' && method === 'DELETE') {
     const ctx = await requireAuthApi(req, res);
@@ -524,7 +654,8 @@ async function handleApi(req, res, pathname) {
       { sql: 'DELETE FROM patients WHERE tenant_id = ?', args: [tid] },
       { sql: 'DELETE FROM prescriptions WHERE tenant_id = ?', args: [tid] },
       { sql: 'DELETE FROM tenant_kv WHERE tenant_id = ?', args: [tid] },
-      { sql: 'DELETE FROM daily_sequences WHERE tenant_id = ?', args: [tid] }
+      { sql: 'DELETE FROM daily_sequences WHERE tenant_id = ?', args: [tid] },
+      { sql: 'DELETE FROM rx_shares WHERE tenant_id = ?', args: [tid] }
     ], 'write');
     await writeAuditLog(db, ctx.user.id, tid, 'tenant.data_cleared', 'Tenant cleared all clinical data');
     return sendJson(res, 200, { ok: true });
@@ -918,6 +1049,7 @@ async function handleApi(req, res, pathname) {
 
 function isRxPadWorkspaceRoute(pathname) {
   if (pathname === '/rx' || /^\/rx\/[^/]+$/.test(pathname)) return true;
+  if (pathname === '/patients' || /^\/patients\/[^/]+$/.test(pathname)) return true;
   if (pathname === '/history' || /^\/history\/patient\/[^/]+$/.test(pathname)) return true;
   if (pathname === '/settings' || /^\/settings\/[^/]+$/.test(pathname)) return true;
   if (pathname === '/templates' || pathname === '/advice' || pathname === '/custom-items') return true;
@@ -926,10 +1058,15 @@ function isRxPadWorkspaceRoute(pathname) {
 
 async function handleRequest(req, res) {
   const urlObj = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
-  const pathname = urlObj.pathname;
+  const pathname = urlObj.pathname.length > 1 ? urlObj.pathname.replace(/\/+$/, '') : urlObj.pathname;
 
   if (pathname.startsWith('/api/')) {
     return handleApi(req, res, pathname);
+  }
+
+  // Public prescription share page (no auth required)
+  if (/^\/share\/[a-zA-Z0-9_-]+$/.test(pathname)) {
+    return sendFile(res, path.join(ROOT_DIR, 'share.html'), { 'Cache-Control': 'no-store' });
   }
 
   // Page routes

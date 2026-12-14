@@ -12,6 +12,7 @@ const TEST_DB_FILE = path.join(TEST_DATA_DIR, 'test-rxpad.db');
 process.env.DATABASE_URL = `file:${TEST_DB_FILE.replace(/\\/g, '/')}`;
 process.env.ADMIN_EMAIL = 'admin@rxpad.local';
 process.env.ADMIN_PASSWORD = 'Admin@12345';
+process.env.BASE_URL = 'https://rx.example.com/';
 
 const { initDatabase, getDbClient } = require('../db/client');
 const { handleRequest } = require('../server');
@@ -104,6 +105,10 @@ test('Public pages load and protected routes redirect/reject when unauthenticate
   assert.equal(settingsUnauth.status, 302);
   assert.equal(settingsUnauth.headers.get('location'), '/login?next=%2Fsettings%2Fdoctor');
 
+  const patientsUnauth = await req('/patients');
+  assert.equal(patientsUnauth.status, 302);
+  assert.equal(patientsUnauth.headers.get('location'), '/login?next=%2Fpatients');
+
   const adminUnauth = await req('/admin');
   assert.equal(adminUnauth.status, 302);
   assert.match(adminUnauth.headers.get('location'), /^\/login/);
@@ -186,7 +191,7 @@ test('Multi-tenant registration, strict isolation, and independent sequences', a
   assert.equal(bootA.json.stores.patients[0].name, 'Patient A1');
 
   // Separated unique routes serve the authenticated app shell
-  for (const route of ['/rx', `/rx/${rxIdA.json.id}`, '/history', `/history/patient/${ptIdA.json.id}`, '/settings/doctor', '/templates', '/advice', '/custom-items']) {
+  for (const route of ['/rx', `/rx/${rxIdA.json.id}`, '/patients', '/patients/register', `/patients/${ptIdA.json.id}`, '/history', `/history/patient/${ptIdA.json.id}`, '/settings/doctor', '/templates', '/advice', '/custom-items']) {
     const page = await req(route, { cookie: cookieA });
     assert.equal(page.status, 200, `Expected 200 for ${route}`);
     assert.match(page.text, /src="\/js\/app\.js"/);
@@ -194,6 +199,42 @@ test('Multi-tenant registration, strict isolation, and independent sequences', a
   const legacyRedirect = await req('/app', { cookie: cookieA });
   assert.equal(legacyRedirect.status, 302);
   assert.equal(legacyRedirect.headers.get('location'), '/rx');
+
+  // Public share QR & link generation (tenant-scoped)
+  const shareForbidden = await req(`/api/db/prescriptions/${rxIdA.json.id}/share`, {
+    method: 'POST',
+    cookie: cookieB
+  });
+  assert.equal(shareForbidden.status, 404);
+
+  const shareRes = await req(`/api/db/prescriptions/${rxIdA.json.id}/share`, {
+    method: 'POST',
+    cookie: cookieA
+  });
+  assert.equal(shareRes.status, 200);
+  assert.ok(shareRes.json.token);
+  assert.match(shareRes.json.sharePath, /^\/share\//);
+  assert.equal(shareRes.json.shareUrl, `https://rx.example.com${shareRes.json.sharePath}`);
+  assert.match(shareRes.json.qrSvg, /<svg/);
+
+  const shareRes2 = await req(`/api/db/prescriptions/${rxIdA.json.id}/share`, {
+    method: 'POST',
+    cookie: cookieA
+  });
+  assert.equal(shareRes2.json.token, shareRes.json.token);
+
+  // Public share page & API work without authentication
+  const publicPage = await req(shareRes.json.sharePath);
+  assert.equal(publicPage.status, 200);
+  assert.match(publicPage.text, /Shared Prescription/);
+
+  const publicApi = await req(`/api/public/share/${shareRes.json.token}`);
+  assert.equal(publicApi.status, 200);
+  assert.equal(publicApi.json.prescription.id, rxIdA.json.id);
+  assert.equal(publicApi.json.patient.name, 'Patient A1');
+
+  const invalidPublic = await req('/api/public/share/nonexistenttoken123');
+  assert.equal(invalidPublic.status, 404);
 });
 
 test('Admin controls: list, inspect, impersonate, suspend, reset password, delete', async () => {

@@ -30,11 +30,10 @@
   </div>
   <div class="topbar-right">
     <button id="btn-new" class="btn btn-primary" title="Ctrl+N" tabindex="-1">+ New Prescription</button>
-    <button id="btn-save" class="btn" title="Ctrl+S" tabindex="-1">Save</button>
-    <button id="btn-print" class="btn" title="Ctrl+P" tabindex="-1">🖨 Print</button>
-    <button id="btn-share" class="btn" tabindex="-1">Share</button>
-    <button id="btn-patient-history" class="btn btn-icon" title="Patient history" tabindex="-1">History</button>
-    <button id="btn-history" class="btn btn-icon" title="All prescriptions" tabindex="-1">All Rx</button>
+    <button id="btn-save" class="btn rx-only-btn" title="Ctrl+S" tabindex="-1">Save</button>
+    <button id="btn-print" class="btn rx-only-btn" title="Ctrl+P" tabindex="-1">🖨 Print</button>
+    <button id="btn-patients" class="btn btn-icon" title="Registered patients" tabindex="-1">Patients</button>
+    <button id="btn-history" class="btn btn-icon" title="Prescription history" tabindex="-1">History</button>
     <button id="btn-theme" class="btn btn-icon" title="Toggle dark mode" tabindex="-1">◐</button>
     <button id="btn-settings" class="btn btn-icon" title="Settings" tabindex="-1">⚙</button>
     <a id="btn-admin" href="/admin" class="btn hidden" title="Admin Console" tabindex="-1">Admin</a>
@@ -47,9 +46,17 @@
 
   <!-- Patient bar -->
   <section id="patient-bar">
-    <div id="patient-search-wrap" class="patient-search-wrap">
-      <input type="text" id="patient-search" placeholder="🔍 Search existing patient by name, ID, or phone…" />
-      <div id="patient-search-results" class="dropdown hidden"></div>
+    <div class="patient-selector-row">
+      <div id="patient-search-wrap" class="patient-search-wrap">
+        <input type="text" id="patient-search" placeholder="🔍 Select or search registered patient by name, ID, or phone…" />
+        <div id="patient-search-results" class="dropdown hidden"></div>
+      </div>
+      <button type="button" id="btn-register-patient-inline" class="btn btn-small">+ Register Patient</button>
+      <button type="button" id="btn-browse-patients-inline" class="btn btn-small">All Patients</button>
+      <div id="selected-patient-pill" class="selected-patient-pill hidden">
+        <span id="selected-patient-pill-text"></span>
+        <button type="button" id="btn-clear-selected-patient" class="icon-btn" title="Unlink patient (start walk-in)">✕</button>
+      </div>
     </div>
     <div class="patient-fields-row">
       <label class="pfield"><span>Name*</span><input type="text" id="patient-name" placeholder="Patient full name" /></label>
@@ -282,16 +289,80 @@
   </section>
 </main>
 
+<!-- ============ PATIENTS VIEW ============ -->
+<main id="view-patients" class="hidden">
+  <div class="view-header">
+    <button id="btn-back-main-patients" class="btn btn-text">← Back</button>
+    <h2>Registered Patients</h2>
+    <span id="patients-total-count" class="history-total-count"></span>
+    <input type="text" id="patients-search" placeholder="Search by name, patient ID, mobile, or address…" />
+    <button type="button" id="btn-register-patient-view" class="btn btn-primary">+ Register Patient</button>
+  </div>
+  <table class="history-table">
+    <thead>
+      <tr>
+        <th>SL</th>
+        <th>Patient ID</th>
+        <th>Name</th>
+        <th>Age / Sex</th>
+        <th>Mobile</th>
+        <th>Blood / Notes</th>
+        <th>Rx Count</th>
+        <th>Actions</th>
+      </tr>
+    </thead>
+    <tbody id="patients-rows"></tbody>
+  </table>
+</main>
+
 <!-- ============ HISTORY VIEW ============ -->
 <main id="view-history" class="hidden">
   <div class="view-header">
     <button id="btn-back-main" class="btn btn-text">← Back</button>
     <h2 id="history-title">Prescription history</h2>
     <span id="history-total-count" class="history-total-count"></span>
-    <input type="text" id="history-search" placeholder="Search by name, patient ID, phone, or Rx ID…" />
+    <button type="button" id="history-filter-toggle" class="btn btn-small hidden"></button>
+    <input type="text" id="history-search" placeholder="Search by patient, ID, phone, Rx ID, diagnosis, or medicine…" />
+  </div>
+  <div class="history-filters-bar" id="history-filters-bar">
+    <label class="hf-field"><span>Date</span>
+      <select id="history-date-preset">
+        <option value="all">All Dates</option>
+        <option value="today">Today</option>
+        <option value="yesterday">Yesterday</option>
+        <option value="7d">Last 7 Days</option>
+        <option value="30d">Last 30 Days</option>
+        <option value="month">This Month</option>
+        <option value="custom">Custom Range…</option>
+      </select>
+    </label>
+    <label class="hf-field hidden" id="history-from-wrap"><span>From</span><input type="date" id="history-date-from" /></label>
+    <label class="hf-field hidden" id="history-to-wrap"><span>To</span><input type="date" id="history-date-to" /></label>
+    <label class="hf-field"><span>Patient</span>
+      <select id="history-patient-select"><option value="">All Patients</option></select>
+    </label>
+    <label class="hf-field"><span>Sex</span>
+      <select id="history-sex-filter">
+        <option value="">All</option>
+        <option value="Male">Male</option>
+        <option value="Female">Female</option>
+        <option value="Other">Other</option>
+      </select>
+    </label>
+    <label class="hf-field"><span>Diagnosis</span>
+      <select id="history-diagnosis-filter"><option value="">All Diagnoses</option></select>
+    </label>
+    <label class="hf-field"><span>Sort</span>
+      <select id="history-sort">
+        <option value="newest">Newest First</option>
+        <option value="oldest">Oldest First</option>
+        <option value="name">Patient Name (A–Z)</option>
+      </select>
+    </label>
+    <button type="button" id="history-clear-filters" class="btn btn-small hidden">Reset Filters</button>
   </div>
   <table class="history-table">
-    <thead><tr><th>SL</th><th>Patient</th><th>Patient ID</th><th>Prescription ID</th><th>Actions</th></tr></thead>
+    <thead><tr><th>SL</th><th>Patient</th><th>Patient ID</th><th>Prescription ID</th><th>Diagnosis &amp; Meds</th><th>Actions</th></tr></thead>
     <tbody id="history-rows"></tbody>
   </table>
 </main>
@@ -501,20 +572,35 @@
   </div>
 </div>
 
-<!-- ============ SHARE FALLBACK OVERLAY ============ -->
+<!-- ============ SHARE QR & PUBLIC LINK OVERLAY ============ -->
 <div id="share-overlay" class="overlay hidden">
   <div class="overlay-panel share-panel">
     <div class="overlay-header">
-      <h3>Share Prescription</h3>
-      <button id="share-close" class="btn">Close</button>
+      <h3 id="share-modal-title">Share Prescription</h3>
+      <button type="button" id="share-close" class="btn btn-icon" aria-label="Close">✕</button>
     </div>
-    <div class="settings-btn-row">
-      <button id="share-whatsapp" class="btn">Share via WhatsApp</button>
-      <button id="share-email" class="btn">Email Prescription</button>
+    <div class="share-modal-body">
+      <div class="share-qr-section">
+        <div id="share-qr-box" class="share-qr-box">Generating QR…</div>
+        <div class="share-qr-caption">Scan with any phone camera to open the public prescription</div>
+        <button type="button" id="share-download-qr" class="btn btn-small">Download QR (SVG)</button>
+      </div>
+      <div class="share-url-section">
+        <label class="sfield"><span>Public Share URL</span></label>
+        <div class="share-url-row">
+          <input type="text" id="share-url-input" readonly />
+          <button type="button" id="share-copy-url" class="btn btn-primary">Copy URL</button>
+          <a id="share-open-link" href="#" target="_blank" rel="noopener noreferrer" class="btn">Open</a>
+        </div>
+      </div>
+      <div class="settings-btn-row">
+        <button type="button" id="share-whatsapp" class="btn">Share via WhatsApp</button>
+        <button type="button" id="share-email" class="btn">Email Prescription</button>
+      </div>
+      <label class="sfield"><span>Summary text</span>
+        <textarea id="share-text-preview" rows="5" readonly></textarea>
+      </label>
     </div>
-    <label class="sfield"><span>Summary text (copy manually if needed)</span>
-      <textarea id="share-text-preview" rows="8" readonly></textarea>
-    </label>
   </div>
 </div>
 
@@ -575,6 +661,50 @@
         <div id="tpl-inv-list" class="chip-list"></div>
       </div>
     </div>
+  </div>
+</div>
+
+<!-- ============ PATIENT REGISTER / EDIT OVERLAY ============ -->
+<div id="patient-modal-overlay" class="overlay hidden">
+  <div class="overlay-panel patient-modal-panel">
+    <div class="overlay-header">
+      <h3 id="patient-modal-title">Register New Patient</h3>
+      <button type="button" id="patient-modal-close" class="btn btn-icon" aria-label="Close">✕</button>
+    </div>
+    <form id="patient-modal-form" class="patient-modal-form">
+      <input type="hidden" id="pm-id" />
+      <div class="pm-grid">
+        <label class="sfield"><span>Full Name *</span><input type="text" id="pm-name" placeholder="Patient full name" required /></label>
+        <label class="sfield"><span>Mobile / Phone</span><input type="text" id="pm-phone" placeholder="017..." /></label>
+      </div>
+      <div class="pm-grid pm-grid-3">
+        <label class="sfield"><span>Age</span>
+          <div class="unit-input">
+            <input type="text" id="pm-age" placeholder="32" />
+            <select id="pm-age-unit" class="unit-select"><option value="years">years</option><option value="months">months</option><option value="days">days</option></select>
+          </div>
+        </label>
+        <label class="sfield"><span>Sex</span>
+          <select id="pm-sex"><option value="">Select sex</option><option>Male</option><option>Female</option><option>Other</option></select>
+        </label>
+        <label class="sfield"><span>Blood Group</span>
+          <select id="pm-blood">
+            <option value="">Select blood group</option>
+            <option>A+</option><option>A-</option><option>B+</option><option>B-</option>
+            <option>AB+</option><option>AB-</option><option>O+</option><option>O-</option>
+          </select>
+        </label>
+      </div>
+      <label class="sfield"><span>Address</span><input type="text" id="pm-address" placeholder="Street, area, city…" /></label>
+      <label class="sfield"><span>Known Allergies / Chronic Notes (optional)</span><textarea id="pm-notes" rows="2" placeholder="e.g. Penicillin allergy, DM, HTN…"></textarea></label>
+      <label class="checkbox-row" id="pm-select-on-save-wrap">
+        <input type="checkbox" id="pm-select-on-save" checked /> Select this patient into the active prescription immediately
+      </label>
+      <div class="pm-actions">
+        <button type="button" id="patient-modal-cancel" class="btn">Cancel</button>
+        <button type="submit" id="patient-modal-save" class="btn btn-primary">Save Patient</button>
+      </div>
+    </form>
   </div>
 </div>
 

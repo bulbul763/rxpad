@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Shared Prescription — RxPad</title>
+  <link rel="stylesheet" href="/css/style.css" />
+  <style>
+    body {
+      background: #e8efed;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+    .public-share-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 18px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      flex-wrap: wrap;
+    }
+    .public-share-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+      flex: 1 1 auto;
+    }
+    .public-share-left .topbar-id {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      max-width: 100%;
+    }
+    .public-share-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .public-share-wrap {
+      flex: 1;
+      width: 100%;
+      padding: 20px 16px 36px;
+      display: flex;
+      justify-content: center;
+      align-items: flex-start;
+    }
+    .public-share-card {
+      width: 100%;
+      max-width: 210mm;
+      background: #fff;
+      box-shadow: 0 12px 36px rgba(15, 28, 26, 0.16);
+      border-radius: 6px;
+      overflow: hidden;
+    }
+    .public-share-error {
+      max-width: 480px;
+      width: 100%;
+      margin: 36px auto;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 28px;
+      text-align: center;
+      box-shadow: var(--shadow);
+    }
+
+    @media screen and (max-width: 840px) {
+      .public-share-bar {
+        padding: 10px 12px;
+      }
+      .public-share-actions {
+        width: 100%;
+        justify-content: flex-end;
+      }
+      .public-share-actions .btn {
+        flex: 1 1 auto;
+        justify-content: center;
+      }
+      .public-share-wrap {
+        padding: 10px 8px 24px;
+      }
+      .public-share-card {
+        border-radius: 8px;
+      }
+      .public-share-card .print-page {
+        width: 100%;
+        min-height: auto;
+        padding: 16px 14px;
+      }
+      .public-share-card .print-header {
+        flex-direction: column;
+        gap: 10px;
+      }
+      .public-share-card .print-doctor-name {
+        font-size: 18px;
+      }
+      .public-share-card .print-clinic-info {
+        text-align: left;
+        max-width: 100%;
+        font-size: 12px;
+      }
+      .public-share-card .print-patient-bar {
+        gap: 6px 14px;
+        font-size: 12.5px;
+      }
+      .public-share-card .print-meta-rxid {
+        margin-left: 0;
+      }
+      .public-share-card .print-body {
+        grid-template-columns: 1fr;
+        gap: 16px;
+      }
+      .public-share-card .print-col-left {
+        border-right: none;
+        border-bottom: 1px solid var(--rx-line);
+        padding-right: 0;
+        padding-bottom: 14px;
+        font-size: 13px;
+      }
+      .public-share-card .print-col-right {
+        padding-left: 0;
+        font-size: 13.5px;
+      }
+      .public-share-card .print-med-name {
+        font-size: 14px;
+      }
+      .public-share-card .print-med-detail {
+        font-size: 13px;
+      }
+      .public-share-card .print-footer {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 14px;
+        margin-top: 18px;
+      }
+      .public-share-card .print-footer-left {
+        max-width: 100%;
+      }
+      .public-share-card .print-footer-right.print-signature-area {
+        align-self: flex-end;
+      }
+    }
+
+    .public-portal-note {
+      margin-top: 6px;
+      padding-top: 5px;
+      border-top: 1px dashed #cbd5e1;
+      text-align: center;
+      font-size: 9.5px;
+      color: #64748b;
+      letter-spacing: 0.01em;
+    }
+
+    @media print {
+      body { background: #fff; }
+      .public-share-bar, .app-footer, .public-share-wrap { display: none !important; }
+      #print-root { display: block !important; }
+    }
+  </style>
+</head>
+<body>
+  <header class="public-share-bar">
+    <div class="public-share-left">
+      <a href="/" class="app-logo" style="text-decoration:none;">Rx<span class="app-logo-accent">Pad</span></a>
+      <span id="public-share-meta" class="topbar-id">Shared Prescription</span>
+    </div>
+    <div class="public-share-actions">
+      <button type="button" id="public-copy-btn" class="btn">Copy Link</button>
+      <button type="button" id="public-print-btn" class="btn btn-primary hidden">🖨 Print / Save PDF</button>
+    </div>
+  </header>
+
+  <main class="public-share-wrap" id="public-share-wrap">
+    <div id="public-share-stage" class="public-share-card">
+      <div style="padding:36px;color:var(--muted);">Loading prescription…</div>
+    </div>
+  </main>
+
+  <footer class="app-footer">
+    RxPad — Created with love by <strong>Bulbul Ahmed</strong>
+  </footer>
+
+  <div id="print-root"></div>
+
+  <script src="/js/medicines.js"></script>
+  <script src="/js/templates.js"></script>
+  <script src="/js/bangla.js"></script>
+  <script src="/js/print.js"></script>
+  <script>
+    (async function loadSharedPrescription() {
+      const token = window.location.pathname.split('/').filter(Boolean).pop();
+      const stage = document.getElementById('public-share-stage');
+      const wrap = document.getElementById('public-share-wrap');
+      const printBtn = document.getElementById('public-print-btn');
+      const copyBtn = document.getElementById('public-copy-btn');
+      const metaEl = document.getElementById('public-share-meta');
+
+      copyBtn.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(window.location.href);
+          copyBtn.textContent = '✓ Link Copied';
+          setTimeout(() => { copyBtn.textContent = 'Copy Link'; }, 2000);
+        } catch {
+          prompt('Copy this prescription link:', window.location.href);
+        }
+      });
+
+      printBtn.addEventListener('click', () => window.print());
+
+      try {
+        const res = await fetch(`/api/public/share/${encodeURIComponent(token)}`);
+        const data = await res.json();
+        if (!res.ok) {
+          wrap.innerHTML = `<div class="public-share-error"><h2>Link Unavailable</h2><p>${esc(data.error || 'This prescription link is invalid or has expired.')}</p><a href="/" class="btn btn-primary">Go to RxPad Home</a></div>`;
+          return;
+        }
+
+        const rx = data.prescription;
+        const patient = data.patient;
+        const settings = data.settings || {};
+        const patientName = (rx.patient && rx.patient.name) ? rx.patient.name : 'Patient';
+
+        document.title = `Prescription ${rx.id || ''} — ${patientName} | RxPad`;
+        metaEl.textContent = `${patientName} · ${rx.id || ''}`;
+        const renderedHtml = renderPrintPrescription(rx, patient, settings);
+        stage.innerHTML = renderedHtml;
+        document.getElementById('print-root').innerHTML = renderedHtml;
+
+        const appendPortalNote = (rootEl) => {
+          const layer = rootEl.querySelector('.print-content-layer');
+          if (!layer) return;
+          const note = document.createElement('div');
+          note.className = 'public-portal-note';
+          note.textContent = 'Note: This prescription was downloaded from the online portal. No physical authorization signature is required.';
+          layer.appendChild(note);
+        };
+        appendPortalNote(stage);
+        appendPortalNote(document.getElementById('print-root'));
+
+        printBtn.classList.remove('hidden');
+      } catch (err) {
+        wrap.innerHTML = `<div class="public-share-error"><h2>Could not load prescription</h2><p>${esc(err.message)}</p></div>`;
+      }
+    })();
+  </script>
+</body>
+</html>

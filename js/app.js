@@ -149,6 +149,8 @@ async function init() {
     wireSaveAsTreatment();
     wireSettingsView();
     wireTemplateEditor();
+    wirePatientsView();
+    wirePatientModal();
     wireHistoryView();
     wirePrintPreview();
 
@@ -238,9 +240,13 @@ const ROUTE_TO_PANE = {
 };
 
 function showView(name) {
-  ['main', 'history', 'settings'].forEach((v) => {
+  ['main', 'patients', 'history', 'settings'].forEach((v) => {
     document.getElementById(`view-${v}`).classList.toggle('hidden', v !== name);
   });
+  const topbar = document.getElementById('topbar');
+  if (topbar) {
+    topbar.classList.toggle('rx-actions-hidden', name !== 'main');
+  }
 }
 
 function getCurrentRxRoute() {
@@ -274,6 +280,40 @@ async function openPrescriptionById(id) {
 
 async function applyRouteFromLocation() {
   const pathname = window.location.pathname.replace(/\/+$/, '') || '/rx';
+  const searchParams = new URLSearchParams(window.location.search);
+
+  // /patients, /patients/register, /patients/:patientId
+  if (pathname === '/patients') {
+    closePatientModal(false);
+    showView('patients');
+    document.title = 'Registered Patients — RxPad';
+    await renderPatientsList();
+    return;
+  }
+
+  if (pathname === '/patients/register') {
+    showView('patients');
+    document.title = 'Register Patient — RxPad';
+    await renderPatientsList();
+    openPatientModal(null, { selectOnSave: false, returnRoute: '/patients' });
+    return;
+  }
+
+  const patEditMatch = pathname.match(/^\/patients\/([^/]+)$/);
+  if (patEditMatch) {
+    const pid = decodeURIComponent(patEditMatch[1]);
+    showView('patients');
+    await renderPatientsList();
+    const patient = await db.get('patients', pid);
+    if (patient) {
+      document.title = `Patient ${patient.name} — RxPad`;
+      openPatientModal(patient, { selectOnSave: false, returnRoute: '/patients' });
+    } else {
+      toast(`Patient "${pid}" not found.`);
+      window.history.replaceState(null, '', '/patients');
+    }
+    return;
+  }
 
   // /history or /history/patient/:patientId
   if (pathname === '/history') {
@@ -324,8 +364,16 @@ async function applyRouteFromLocation() {
     return;
   }
 
-  // Default /rx
+  // Default /rx (supports optional ?patientId=PT-... to pre-select a registered patient)
   if (pathname !== '/rx') {
+    window.history.replaceState(null, '', '/rx');
+  }
+  const qPatientId = searchParams.get('patientId');
+  if (qPatientId) {
+    const p = await db.get('patients', qPatientId);
+    if (p) {
+      await selectExistingPatient(p);
+    }
     window.history.replaceState(null, '', '/rx');
   }
   showView('main');
@@ -343,17 +391,14 @@ function wireTopbar() {
   });
   document.getElementById('btn-save').addEventListener('click', () => saveCurrentPrescription(true));
   document.getElementById('btn-print').addEventListener('click', () => openPrintPreview());
-  document.getElementById('btn-share').addEventListener('click', () => shareCurrentGeneric());
+  document.getElementById('btn-patients').addEventListener('click', () => navigateTo('/patients'));
   document.getElementById('btn-history').addEventListener('click', () => navigateTo('/history'));
-  document.getElementById('btn-patient-history').addEventListener('click', () => {
-    if (!state.currentPatient) { toast('Save the prescription first to create a patient record.'); return; }
-    navigateTo(`/history/patient/${encodeURIComponent(state.currentPatient.id)}`);
-  });
   document.getElementById('btn-settings').addEventListener('click', () => {
     navigateTo(PANE_TO_ROUTE[state.currentSettingsPane] || '/settings/doctor');
   });
   document.getElementById('btn-back-main').addEventListener('click', () => navigateTo(getCurrentRxRoute()));
   document.getElementById('btn-back-main-2').addEventListener('click', () => navigateTo(getCurrentRxRoute()));
+  document.getElementById('btn-back-main-patients').addEventListener('click', () => navigateTo(getCurrentRxRoute()));
   document.getElementById('btn-theme').addEventListener('click', toggleTheme);
   document.getElementById('btn-logout').addEventListener('click', async () => {
     try {
@@ -421,8 +466,10 @@ function wireShortcuts() {
     if (e.key === 'Escape') {
       const printOverlay = document.getElementById('print-preview-overlay');
       const shareOverlay = document.getElementById('share-overlay');
+      const patientOverlay = document.getElementById('patient-modal-overlay');
       if (!printOverlay.classList.contains('hidden')) { printOverlay.classList.add('hidden'); return; }
       if (!shareOverlay.classList.contains('hidden')) { shareOverlay.classList.add('hidden'); return; }
+      if (patientOverlay && !patientOverlay.classList.contains('hidden')) { closePatientModal(true); return; }
       document.querySelectorAll('.dropdown:not(.hidden)').forEach((d) => d.classList.add('hidden'));
     }
   });
@@ -540,6 +587,7 @@ async function newPrescription(checkUnsaved) {
 
   clearPatientForm();
   renderAll();
+  renderSelectedPatientPill();
   setSaveStatus('New prescription — not yet saved');
   document.getElementById('topbar-rx-id').textContent = 'Rx: (unsaved)';
   document.getElementById('topbar-patient-id').textContent = 'Patient: (new)';
@@ -595,6 +643,7 @@ async function saveCurrentPrescription(showToast) {
 
   document.getElementById('topbar-rx-id').textContent = `Rx: ${rx.id}`;
   document.getElementById('topbar-patient-id').textContent = `Patient: ${state.currentPatient.id}`;
+  renderSelectedPatientPill();
   if (window.location.pathname === '/rx') {
     window.history.replaceState(null, '', `/rx/${encodeURIComponent(rx.id)}`);
   }
@@ -693,22 +742,40 @@ function wirePatientSection() {
   const searchInput = document.getElementById('patient-search');
   const searchDropdown = document.getElementById('patient-search-results');
   attachDropdownNav(searchInput, searchDropdown);
-  searchInput.addEventListener('input', debounce(async () => {
+
+  const renderPatientSearchDropdown = async () => {
     const q = searchInput.value.trim();
     const dropdown = document.getElementById('patient-search-results');
-    if (!q) { dropdown.classList.add('hidden'); return; }
     const patients = await db.getAll('patients');
-    const ql = q.toLowerCase();
-    const matches = patients.filter((p) =>
-      (p.name || '').toLowerCase().includes(ql) ||
-      (p.id || '').toLowerCase().includes(ql) ||
-      (p.phone || '').includes(q)
-    ).slice(0, 8);
-    dropdown.innerHTML = matches.map((p) =>
-      `<div class="dropdown-item" data-nav data-id="${esc(p.id)}"><b>${esc(p.name)}</b> <span class="muted">${esc(p.id)} · ${esc(p.phone || 'no phone')}</span></div>`
-    ).join('') || '<div class="dropdown-item muted">No matching patients</div>';
+    patients.sort((a, b) => new Date(b.updatedAt || b.createdAt || 0) - new Date(a.updatedAt || a.createdAt || 0));
+
+    let matches;
+    let headingHtml = '';
+    if (!q) {
+      matches = patients.slice(0, 8);
+      headingHtml = matches.length ? '<div class="dropdown-section-label">Registered Patients</div>' : '';
+    } else {
+      const ql = q.toLowerCase();
+      matches = patients.filter((p) =>
+        (p.name || '').toLowerCase().includes(ql) ||
+        (p.id || '').toLowerCase().includes(ql) ||
+        (p.phone || '').toLowerCase().includes(ql) ||
+        (p.address || '').toLowerCase().includes(ql)
+      ).slice(0, 10);
+    }
+
+    const itemsHtml = matches.map((p) => {
+      const meta = [p.id, p.age ? `${p.age} ${p.ageUnit || 'y'}` : '', p.sex || '', p.phone || 'no phone'].filter(Boolean).join(' · ');
+      return `<div class="dropdown-item" data-nav data-id="${esc(p.id)}"><b>${esc(p.name)}</b> <span class="muted">${esc(meta)}</span></div>`;
+    }).join('');
+
+    const emptyHtml = matches.length ? '' : '<div class="dropdown-item muted">No matching registered patients</div>';
+    const registerActionHtml = `<div class="dropdown-item" data-nav data-register-new="1"><b>+ Register ${q ? `"${esc(q)}"` : 'new patient'}</b> <span class="muted">Create patient record &amp; select</span></div>`;
+
+    dropdown.innerHTML = headingHtml + itemsHtml + emptyHtml + registerActionHtml;
     highlightFirstNavItem(dropdown);
     dropdown.classList.remove('hidden');
+
     dropdown.querySelectorAll('.dropdown-item[data-id]').forEach((item) => {
       item.addEventListener('click', async () => {
         const patient = await db.get('patients', item.dataset.id);
@@ -717,7 +784,34 @@ function wirePatientSection() {
         searchInput.value = '';
       });
     });
-  }, 200));
+
+    const regRow = dropdown.querySelector('.dropdown-item[data-register-new]');
+    if (regRow) {
+      regRow.addEventListener('click', () => {
+        dropdown.classList.add('hidden');
+        const initialName = searchInput.value.trim();
+        searchInput.value = '';
+        openPatientModal(null, { selectOnSave: true, prefillName: initialName });
+      });
+    }
+  };
+
+  searchInput.addEventListener('focus', () => { renderPatientSearchDropdown(); });
+  searchInput.addEventListener('input', debounce(renderPatientSearchDropdown, 150));
+
+  document.getElementById('btn-register-patient-inline').addEventListener('click', () => {
+    openPatientModal(null, { selectOnSave: true });
+  });
+  document.getElementById('btn-browse-patients-inline').addEventListener('click', () => {
+    navigateTo('/patients');
+  });
+  document.getElementById('btn-clear-selected-patient').addEventListener('click', async () => {
+    await newPrescription(false);
+    if (window.location.pathname !== '/rx') {
+      window.history.replaceState(null, '', '/rx');
+    }
+    toast('Started a fresh walk-in prescription.');
+  });
 
   document.addEventListener('click', (e) => {
     if (!e.target.closest('#patient-search-wrap')) {
@@ -726,8 +820,24 @@ function wirePatientSection() {
   });
 }
 
+function renderSelectedPatientPill() {
+  const pill = document.getElementById('selected-patient-pill');
+  const textEl = document.getElementById('selected-patient-pill-text');
+  if (!pill || !textEl) return;
+  if (state.currentPatient && state.currentPatient.id) {
+    const extras = [];
+    if (state.currentPatient.bloodGroup) extras.push(state.currentPatient.bloodGroup);
+    if (state.currentPatient.notes) extras.push(state.currentPatient.notes);
+    textEl.textContent = `Registered: ${state.currentPatient.id} — ${state.currentPatient.name}${extras.length ? ` (${extras.join(' · ')})` : ''}`;
+    pill.classList.remove('hidden');
+  } else {
+    pill.classList.add('hidden');
+  }
+}
+
 async function selectExistingPatient(patient) {
-  if (state.currentPrescription && hasContent(state.currentPrescription)) {
+  if (!patient) return;
+  if (state.currentPrescription && hasContent(state.currentPrescription) && state.currentPatient?.id !== patient.id) {
     await saveCurrentPrescription(false);
   }
   state.currentPatient = patient;
@@ -753,7 +863,204 @@ async function selectExistingPatient(patient) {
   renderAll();
   document.getElementById('topbar-patient-id').textContent = `Patient: ${patient.id}`;
   document.getElementById('topbar-rx-id').textContent = 'Rx: (unsaved)';
-  toast(`Loaded patient ${patient.name}. Showing a fresh prescription for this visit.`);
+  setSaveStatus(`Selected ${patient.name} — ready for new Rx`);
+  toast(`Selected ${patient.name} (${patient.id}) for a new prescription.`);
+  const ccInput = document.getElementById('cc-input');
+  if (ccInput) ccInput.focus();
+}
+
+/* ---------------------------------------------------------------- */
+/* Registered Patients Directory & Registration Modal               */
+/* ---------------------------------------------------------------- */
+
+let patientModalOptions = { selectOnSave: true, returnRoute: null };
+
+function wirePatientsView() {
+  document.getElementById('patients-search').addEventListener('input', debounce(() => renderPatientsList(), 180));
+  document.getElementById('btn-register-patient-view').addEventListener('click', () => {
+    navigateTo('/patients/register');
+  });
+}
+
+async function renderPatientsList() {
+  const [patients, prescriptions] = await Promise.all([
+    db.getAll('patients'),
+    db.getAll('prescriptions')
+  ]);
+
+  const rxCountByPatient = new Map();
+  const lastVisitByPatient = new Map();
+  prescriptions.forEach((rx) => {
+    if (!rx.patientId) return;
+    rxCountByPatient.set(rx.patientId, (rxCountByPatient.get(rx.patientId) || 0) + 1);
+    const prev = lastVisitByPatient.get(rx.patientId);
+    if (!prev || new Date(rx.createdAt) > new Date(prev)) {
+      lastVisitByPatient.set(rx.patientId, rx.createdAt);
+    }
+  });
+
+  patients.sort((a, b) => new Date(b.updatedAt || b.createdAt || 0) - new Date(a.updatedAt || a.createdAt || 0));
+
+  const q = document.getElementById('patients-search').value.trim().toLowerCase();
+  const filtered = q
+    ? patients.filter((p) =>
+        (p.name || '').toLowerCase().includes(q) ||
+        (p.id || '').toLowerCase().includes(q) ||
+        (p.phone || '').toLowerCase().includes(q) ||
+        (p.address || '').toLowerCase().includes(q)
+      )
+    : patients;
+
+  document.getElementById('patients-total-count').textContent = `Total Registered Patients: ${patients.length}`;
+  const tbody = document.getElementById('patients-rows');
+
+  if (!filtered.length) {
+    tbody.innerHTML = '<tr><td colspan="8" class="empty-hint">No registered patients found. Click "+ Register Patient" to add one.</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = filtered.map((p, idx) => {
+    const ageSex = [p.age ? `${p.age} ${p.ageUnit || 'years'}` : '', p.sex || ''].filter(Boolean).join(' · ') || '—';
+    const bloodNotes = [p.bloodGroup ? `Blood: ${p.bloodGroup}` : '', p.notes || ''].filter(Boolean).join(' · ') || '—';
+    const rxCount = rxCountByPatient.get(p.id) || 0;
+    const lastVisit = lastVisitByPatient.get(p.id);
+    return `
+      <tr>
+        <td>${idx + 1}</td>
+        <td><code>${esc(p.id)}</code></td>
+        <td><strong>${esc(p.name)}</strong>${p.address ? `<div class="muted" style="font-size:11.5px;">${esc(p.address)}</div>` : ''}</td>
+        <td>${esc(ageSex)}</td>
+        <td>${esc(p.phone || '—')}</td>
+        <td style="max-width:220px;font-size:12px;">${esc(bloodNotes)}</td>
+        <td>${rxCount}${lastVisit ? `<div class="muted" style="font-size:11px;">Last: ${esc(formatDate(new Date(lastVisit)))}</div>` : ''}</td>
+        <td class="history-actions">
+          <button type="button" class="link-btn" data-pat-act="new-rx" data-id="${esc(p.id)}">+ New Rx</button>
+          <button type="button" class="link-btn" data-pat-act="edit" data-id="${esc(p.id)}">Edit</button>
+          <button type="button" class="link-btn" data-pat-act="history" data-id="${esc(p.id)}">History</button>
+          <button type="button" class="link-btn danger" data-pat-act="delete" data-id="${esc(p.id)}">Delete</button>
+        </td>
+      </tr>
+    `;
+  }).join('');
+
+  tbody.querySelectorAll('button[data-pat-act]').forEach((btn) => {
+    btn.addEventListener('click', () => handlePatientRowAction(btn.dataset.patAct, btn.dataset.id));
+  });
+}
+
+async function handlePatientRowAction(action, id) {
+  const patient = await db.get('patients', id);
+  if (!patient) return;
+
+  if (action === 'new-rx') {
+    await selectExistingPatient(patient);
+    await navigateTo('/rx');
+  } else if (action === 'edit') {
+    await navigateTo(`/patients/${encodeURIComponent(id)}`);
+  } else if (action === 'history') {
+    await navigateTo(`/history/patient/${encodeURIComponent(id)}`);
+  } else if (action === 'delete') {
+    if (!confirm(`Delete registered patient "${patient.name}" (${patient.id})? Existing prescriptions will remain in history.`)) return;
+    await db.delete('patients', id);
+    if (state.currentPatient && state.currentPatient.id === id) {
+      state.currentPatient = null;
+      renderSelectedPatientPill();
+    }
+    toast(`Deleted patient ${patient.name}.`);
+    await renderPatientsList();
+  }
+}
+
+function wirePatientModal() {
+  document.getElementById('patient-modal-close').addEventListener('click', () => closePatientModal(true));
+  document.getElementById('patient-modal-cancel').addEventListener('click', () => closePatientModal(true));
+  document.getElementById('patient-modal-form').addEventListener('submit', savePatientModalForm);
+}
+
+function openPatientModal(patient = null, options = {}) {
+  patientModalOptions = {
+    selectOnSave: options.selectOnSave !== undefined ? options.selectOnSave : true,
+    returnRoute: options.returnRoute || null
+  };
+
+  const isEdit = !!(patient && patient.id);
+  document.getElementById('patient-modal-title').textContent = isEdit ? `Edit Patient — ${patient.id}` : 'Register New Patient';
+  document.getElementById('pm-id').value = isEdit ? patient.id : '';
+  document.getElementById('pm-name').value = isEdit ? (patient.name || '') : (options.prefillName || '');
+  document.getElementById('pm-phone').value = isEdit ? (patient.phone || '') : '';
+  document.getElementById('pm-age').value = isEdit ? (patient.age || '') : '';
+  document.getElementById('pm-age-unit').value = isEdit ? (patient.ageUnit || 'years') : 'years';
+  document.getElementById('pm-sex').value = isEdit ? (patient.sex || '') : '';
+  document.getElementById('pm-blood').value = isEdit ? (patient.bloodGroup || '') : '';
+  document.getElementById('pm-address').value = isEdit ? (patient.address || '') : '';
+  document.getElementById('pm-notes').value = isEdit ? (patient.notes || '') : '';
+
+  const selectWrap = document.getElementById('pm-select-on-save-wrap');
+  const selectCheck = document.getElementById('pm-select-on-save');
+  selectCheck.checked = Boolean(patientModalOptions.selectOnSave);
+  selectWrap.classList.toggle('hidden', patientModalOptions.returnRoute === '/patients');
+
+  document.getElementById('patient-modal-overlay').classList.remove('hidden');
+  document.getElementById('pm-name').focus();
+}
+
+function closePatientModal(syncRoute = true) {
+  const overlay = document.getElementById('patient-modal-overlay');
+  if (!overlay || overlay.classList.contains('hidden')) return;
+  overlay.classList.add('hidden');
+  if (syncRoute && patientModalOptions.returnRoute && window.location.pathname !== patientModalOptions.returnRoute) {
+    window.history.replaceState(null, '', patientModalOptions.returnRoute);
+    document.title = 'Registered Patients — RxPad';
+  }
+}
+
+async function savePatientModalForm(e) {
+  e.preventDefault();
+  const existingId = document.getElementById('pm-id').value.trim();
+  const name = document.getElementById('pm-name').value.trim();
+  if (!name) {
+    toast('Patient full name is required.');
+    document.getElementById('pm-name').focus();
+    return;
+  }
+
+  const prev = existingId ? await db.get('patients', existingId) : null;
+  const now = new Date().toISOString();
+  const record = {
+    ...(prev || {}),
+    id: existingId || await generatePatientId(),
+    name,
+    phone: document.getElementById('pm-phone').value.trim(),
+    age: document.getElementById('pm-age').value.trim(),
+    ageUnit: document.getElementById('pm-age-unit').value,
+    sex: document.getElementById('pm-sex').value,
+    bloodGroup: document.getElementById('pm-blood').value,
+    address: document.getElementById('pm-address').value.trim(),
+    notes: document.getElementById('pm-notes').value.trim(),
+    createdAt: prev?.createdAt || now,
+    updatedAt: now
+  };
+
+  await db.put('patients', record);
+  const shouldSelect = document.getElementById('pm-select-on-save').checked && patientModalOptions.returnRoute !== '/patients';
+  closePatientModal(true);
+
+  if (shouldSelect) {
+    await selectExistingPatient(record);
+    if (window.location.pathname !== '/rx') {
+      await navigateTo('/rx');
+    }
+  } else {
+    if (state.currentPatient && state.currentPatient.id === record.id) {
+      state.currentPatient = record;
+      fillPatientForm({ ...state.currentPrescription.patient, ...record });
+      renderSelectedPatientPill();
+    }
+    toast(existingId ? `Updated patient ${record.name}.` : `Registered patient ${record.name} (${record.id}).`);
+    if (!document.getElementById('view-patients').classList.contains('hidden')) {
+      await renderPatientsList();
+    }
+  }
 }
 
 function clearPatientForm() {
@@ -2681,6 +2988,7 @@ function syncInvQuickPicks() {
 
 function renderAll() {
   fillPatientForm(state.currentPrescription.patient);
+  renderSelectedPatientPill();
   renderCC();
   renderOE();
   renderInvestigations();
@@ -2698,70 +3006,250 @@ function renderAll() {
 
 function wireHistoryView() {
   document.getElementById('history-search').addEventListener('input', debounce(() => renderHistoryList(state.historyPatientFilter), 200));
+  document.getElementById('history-filter-toggle').addEventListener('click', () => {
+    if (state.historyPatientFilter) {
+      navigateTo('/history');
+    } else if (state.currentPatient && state.currentPatient.id) {
+      navigateTo(`/history/patient/${encodeURIComponent(state.currentPatient.id)}`);
+    }
+  });
+
+  const datePresetEl = document.getElementById('history-date-preset');
+  const fromWrap = document.getElementById('history-from-wrap');
+  const toWrap = document.getElementById('history-to-wrap');
+  const toggleCustomDateInputs = () => {
+    const isCustom = datePresetEl.value === 'custom';
+    fromWrap.classList.toggle('hidden', !isCustom);
+    toWrap.classList.toggle('hidden', !isCustom);
+  };
+  datePresetEl.addEventListener('change', () => {
+    toggleCustomDateInputs();
+    renderHistoryList(state.historyPatientFilter);
+  });
+  document.getElementById('history-date-from').addEventListener('change', () => renderHistoryList(state.historyPatientFilter));
+  document.getElementById('history-date-to').addEventListener('change', () => renderHistoryList(state.historyPatientFilter));
+
+  document.getElementById('history-patient-select').addEventListener('change', (e) => {
+    const pid = e.target.value;
+    if (pid) navigateTo(`/history/patient/${encodeURIComponent(pid)}`);
+    else navigateTo('/history');
+  });
+
+  document.getElementById('history-sex-filter').addEventListener('change', () => renderHistoryList(state.historyPatientFilter));
+  document.getElementById('history-diagnosis-filter').addEventListener('change', () => renderHistoryList(state.historyPatientFilter));
+  document.getElementById('history-sort').addEventListener('change', () => renderHistoryList(state.historyPatientFilter));
+
+  document.getElementById('history-clear-filters').addEventListener('click', async () => {
+    document.getElementById('history-search').value = '';
+    datePresetEl.value = 'all';
+    document.getElementById('history-date-from').value = '';
+    document.getElementById('history-date-to').value = '';
+    toggleCustomDateInputs();
+    document.getElementById('history-sex-filter').value = '';
+    document.getElementById('history-diagnosis-filter').value = '';
+    document.getElementById('history-sort').value = 'newest';
+    if (state.historyPatientFilter) {
+      await navigateTo('/history');
+    } else {
+      await renderHistoryList(null);
+    }
+  });
+}
+
+function populateHistoryFilterOptions(allPrescriptions, allPatients, activePatientId) {
+  // Populate Patient selector
+  const patSel = document.getElementById('history-patient-select');
+  if (patSel) {
+    const patMap = new Map();
+    allPatients.forEach((p) => { if (p && p.id) patMap.set(p.id, p.name || p.id); });
+    allPrescriptions.forEach((rx) => {
+      if (rx.patientId && !patMap.has(rx.patientId)) {
+        patMap.set(rx.patientId, (rx.patient && rx.patient.name) || rx.patientId);
+      }
+    });
+    const sortedPats = [...patMap.entries()].sort((a, b) => a[1].localeCompare(b[1]));
+    patSel.innerHTML = '<option value="">All Patients</option>' + sortedPats.map(([id, name]) =>
+      `<option value="${esc(id)}">${esc(name)} (${esc(id)})</option>`
+    ).join('');
+    patSel.value = activePatientId || '';
+  }
+
+  // Populate Diagnosis selector
+  const dxSel = document.getElementById('history-diagnosis-filter');
+  if (dxSel) {
+    const prevDx = dxSel.value;
+    const dxSet = new Set();
+    allPrescriptions.forEach((rx) => {
+      (rx.diagnosis || []).forEach((d) => { if (d && d.trim()) dxSet.add(d.trim()); });
+    });
+    const sortedDx = [...dxSet].sort((a, b) => a.localeCompare(b));
+    dxSel.innerHTML = '<option value="">All Diagnoses</option>' + sortedDx.map((d) =>
+      `<option value="${esc(d)}">${esc(d)}</option>`
+    ).join('');
+    if (prevDx && dxSet.has(prevDx)) dxSel.value = prevDx;
+  }
+}
+
+function matchesHistoryDateFilter(createdAt, preset, fromVal, toVal) {
+  if (!preset || preset === 'all') return true;
+  const d = new Date(createdAt);
+  if (Number.isNaN(d.getTime())) return false;
+
+  const startOfDay = (x) => { const c = new Date(x); c.setHours(0, 0, 0, 0); return c; };
+  const todayStart = startOfDay(new Date());
+  const rxDay = startOfDay(d);
+
+  if (preset === 'today') return rxDay.getTime() === todayStart.getTime();
+  if (preset === 'yesterday') return rxDay.getTime() === todayStart.getTime() - 86400000;
+  if (preset === '7d') return rxDay.getTime() >= todayStart.getTime() - 6 * 86400000;
+  if (preset === '30d') return rxDay.getTime() >= todayStart.getTime() - 29 * 86400000;
+  if (preset === 'month') {
+    const now = new Date();
+    return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth();
+  }
+  if (preset === 'custom') {
+    if (fromVal) {
+      const fromDate = startOfDay(new Date(fromVal + 'T00:00:00'));
+      if (rxDay < fromDate) return false;
+    }
+    if (toVal) {
+      const toDate = startOfDay(new Date(toVal + 'T00:00:00'));
+      if (rxDay > toDate) return false;
+    }
+  }
+  return true;
 }
 
 async function renderHistoryList(filterPatientId) {
-  const all = await db.getAll('prescriptions');
-  all.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+  const [all, allPatients] = await Promise.all([
+    db.getAll('prescriptions'),
+    db.getAll('patients')
+  ]);
+  populateHistoryFilterOptions(all, allPatients, filterPatientId);
+
   const q = document.getElementById('history-search').value.trim().toLowerCase();
+  const datePreset = document.getElementById('history-date-preset').value;
+  const dateFrom = document.getElementById('history-date-from').value;
+  const dateTo = document.getElementById('history-date-to').value;
+  const sexFilter = document.getElementById('history-sex-filter').value;
+  const dxFilter = document.getElementById('history-diagnosis-filter').value;
+  const sortOrder = document.getElementById('history-sort').value;
 
   let filtered = all;
   if (filterPatientId) filtered = filtered.filter((rx) => rx.patientId === filterPatientId);
+  if (datePreset !== 'all') {
+    filtered = filtered.filter((rx) => matchesHistoryDateFilter(rx.createdAt, datePreset, dateFrom, dateTo));
+  }
+  if (sexFilter) {
+    filtered = filtered.filter((rx) => ((rx.patient && rx.patient.sex) || '') === sexFilter);
+  }
+  if (dxFilter) {
+    filtered = filtered.filter((rx) => Array.isArray(rx.diagnosis) && rx.diagnosis.includes(dxFilter));
+  }
   if (q) {
-    filtered = filtered.filter((rx) =>
-      (rx.patient.name || '').toLowerCase().includes(q) ||
-      (rx.id || '').toLowerCase().includes(q) ||
-      (rx.patientId || '').toLowerCase().includes(q) ||
-      (rx.patient.phone || '').includes(q)
-    );
+    filtered = filtered.filter((rx) => {
+      const p = rx.patient || {};
+      const dxText = (rx.diagnosis || []).join(' ').toLowerCase();
+      const ccText = (rx.cc || []).map((c) => c.symptom || '').join(' ').toLowerCase();
+      const medText = (rx.medicines || []).map((m) => `${m.brandName || ''} ${m.genericName || ''}`).join(' ').toLowerCase();
+      return (
+        (p.name || '').toLowerCase().includes(q) ||
+        (rx.id || '').toLowerCase().includes(q) ||
+        (rx.patientId || '').toLowerCase().includes(q) ||
+        (p.phone || '').toLowerCase().includes(q) ||
+        dxText.includes(q) ||
+        ccText.includes(q) ||
+        medText.includes(q)
+      );
+    });
   }
 
+  if (sortOrder === 'oldest') {
+    filtered.sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
+  } else if (sortOrder === 'name') {
+    filtered.sort((a, b) => ((a.patient?.name || '').localeCompare(b.patient?.name || '')) || (new Date(b.createdAt) - new Date(a.createdAt)));
+  } else {
+    filtered.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+  }
+
+  const hasActiveFilter = !!(filterPatientId || q || datePreset !== 'all' || sexFilter || dxFilter || sortOrder !== 'newest');
+  const clearBtn = document.getElementById('history-clear-filters');
+  if (clearBtn) clearBtn.classList.toggle('hidden', !hasActiveFilter);
+
   document.getElementById('history-title').textContent = filterPatientId ? `Patient history (${filterPatientId})` : 'Prescription history';
-  document.getElementById('history-total-count').textContent = `Total Patients Seen: ${all.length}`;
+  document.getElementById('history-total-count').textContent = hasActiveFilter
+    ? `Showing ${filtered.length} of ${all.length}`
+    : `Total Prescriptions: ${all.length}`;
+
+  const filterToggle = document.getElementById('history-filter-toggle');
+  if (filterToggle) {
+    if (filterPatientId) {
+      filterToggle.textContent = 'Show All Prescriptions';
+      filterToggle.classList.remove('hidden');
+    } else if (state.currentPatient && state.currentPatient.id) {
+      filterToggle.textContent = `Filter: ${state.currentPatient.name || state.currentPatient.id}`;
+      filterToggle.classList.remove('hidden');
+    } else {
+      filterToggle.classList.add('hidden');
+    }
+  }
 
   const tbody = document.getElementById('history-rows');
 
   if (!filtered.length) {
-    tbody.innerHTML = `<tr><td colspan="5" class="empty-hint">No prescriptions found.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="6" class="empty-hint">No prescriptions match the selected filters.</td></tr>`;
     return;
   }
 
-  // Group by local calendar date, preserving the existing newest-first order.
-  // The underlying createdAt timestamp is untouched — only the visible Date
-  // column is replaced with these grouped headings.
-  const groups = [];
-  let currentKey = null;
-  filtered.forEach((rx) => {
-    const d = new Date(rx.createdAt);
-    const key = `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
-    if (key !== currentKey) {
-      currentKey = key;
-      groups.push({ date: d, rows: [] });
-    }
-    groups[groups.length - 1].rows.push(rx);
-  });
-
-  let sl = 0;
-  tbody.innerHTML = groups.map((g) => {
-    const heading = `<tr class="history-date-heading"><td colspan="5">${esc(formatHistoryDateGroupLabel(g.date))} (${g.rows.length})</td></tr>`;
-    const rows = g.rows.map((rx) => {
-      sl += 1;
-      return `
+  const renderRow = (rx, sl) => {
+    const p = rx.patient || {};
+    const dxList = (rx.diagnosis || []).join(', ');
+    const medCount = Array.isArray(rx.medicines) ? rx.medicines.length : 0;
+    const summaryParts = [];
+    if (dxList) summaryParts.push(dxList);
+    if (medCount) summaryParts.push(`${medCount} med${medCount === 1 ? '' : 's'}`);
+    const summary = summaryParts.join(' · ') || '—';
+    const metaSub = [p.age ? `${p.age} ${p.ageUnit || 'y'}` : '', p.sex || '', p.phone || ''].filter(Boolean).join(' · ');
+    return `
       <tr>
         <td>${sl}</td>
-        <td>${esc(rx.patient.name)}</td>
-        <td>${esc(rx.patientId || '')}</td>
-        <td>${esc(rx.id)}</td>
+        <td><strong>${esc(p.name || '—')}</strong>${metaSub ? `<div class="muted" style="font-size:11.5px;">${esc(metaSub)}</div>` : ''}</td>
+        <td><code>${esc(rx.patientId || '')}</code></td>
+        <td><code>${esc(rx.id)}</code></td>
+        <td style="max-width:240px;">${esc(summary)}</td>
         <td class="history-actions">
           <button class="link-btn" data-action="open" data-id="${esc(rx.id)}">Open</button>
           <button class="link-btn" data-action="duplicate" data-id="${esc(rx.id)}">Duplicate</button>
           <button class="link-btn" data-action="print" data-id="${esc(rx.id)}">Print</button>
+          <button class="link-btn" data-action="share" data-id="${esc(rx.id)}">Share</button>
           <button class="link-btn danger" data-action="delete" data-id="${esc(rx.id)}">Delete</button>
         </td>
       </tr>`;
+  };
+
+  if (sortOrder === 'name') {
+    tbody.innerHTML = filtered.map((rx, idx) => renderRow(rx, idx + 1)).join('');
+  } else {
+    // Group by local calendar date, preserving newest/oldest order.
+    const groups = [];
+    let currentKey = null;
+    filtered.forEach((rx) => {
+      const d = new Date(rx.createdAt);
+      const key = `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+      if (key !== currentKey) {
+        currentKey = key;
+        groups.push({ date: d, rows: [] });
+      }
+      groups[groups.length - 1].rows.push(rx);
+    });
+
+    let sl = 0;
+    tbody.innerHTML = groups.map((g) => {
+      const heading = `<tr class="history-date-heading"><td colspan="6">${esc(formatHistoryDateGroupLabel(g.date))} (${g.rows.length})</td></tr>`;
+      const rows = g.rows.map((rx) => { sl += 1; return renderRow(rx, sl); }).join('');
+      return heading + rows;
     }).join('');
-    return heading + rows;
-  }).join('');
+  }
 
   tbody.querySelectorAll('button[data-action]').forEach((btn) => {
     btn.addEventListener('click', () => handleHistoryAction(btn.dataset.action, btn.dataset.id));
@@ -2803,6 +3291,9 @@ async function handleHistoryAction(action, id) {
   } else if (action === 'print') {
     const patient = await db.get('patients', rx.patientId);
     showPrintPreviewModal(rx, patient);
+  } else if (action === 'share') {
+    const patient = await db.get('patients', rx.patientId);
+    await sharePrescription(rx, patient);
   } else if (action === 'delete') {
     if (confirm(`Delete prescription ${id}? This cannot be undone.`)) {
       await db.delete('prescriptions', id);
@@ -2921,28 +3412,95 @@ async function openPrintPreview() {
 /* Sharing                                                            */
 /* ---------------------------------------------------------------- */
 
+async function sharePrescription(rx, patient) {
+  if (!rx || !rx.id) {
+    toast('Save the prescription first before sharing.');
+    return;
+  }
+
+  const overlay = document.getElementById('share-overlay');
+  const titleEl = document.getElementById('share-modal-title');
+  const qrBox = document.getElementById('share-qr-box');
+  const urlInput = document.getElementById('share-url-input');
+  const copyBtn = document.getElementById('share-copy-url');
+  const openLink = document.getElementById('share-open-link');
+  const dlQrBtn = document.getElementById('share-download-qr');
+
+  titleEl.textContent = `Share Prescription — ${rx.id}`;
+  qrBox.innerHTML = '<span class="muted">Generating QR code…</span>';
+  urlInput.value = 'Generating public link…';
+  copyBtn.textContent = 'Copy URL';
+  openLink.href = '#';
+  overlay.classList.remove('hidden');
+
+  const baseText = buildShareText(rx, patient);
+  document.getElementById('share-text-preview').value = baseText;
+  document.getElementById('share-close').onclick = () => overlay.classList.add('hidden');
+  overlay.onclick = (e) => { if (e.target === overlay) overlay.classList.add('hidden'); };
+
+  try {
+    const res = await fetch(`/api/db/prescriptions/${encodeURIComponent(rx.id)}/share`, {
+      method: 'POST',
+      credentials: 'same-origin'
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Could not generate share link.');
+
+    const shareUrl = data.shareUrl || `${window.location.origin}${data.sharePath}`;
+    qrBox.innerHTML = data.qrSvg || '';
+    urlInput.value = shareUrl;
+    openLink.href = shareUrl;
+
+    const fullShareText = `${baseText}\n\nView Prescription: ${shareUrl}`;
+    document.getElementById('share-text-preview').value = fullShareText;
+
+    copyBtn.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(shareUrl);
+      } catch {
+        urlInput.select();
+        document.execCommand('copy');
+      }
+      copyBtn.textContent = '✓ Copied!';
+      toast('Public prescription URL copied.');
+      setTimeout(() => { copyBtn.textContent = 'Copy URL'; }, 2000);
+    };
+
+    dlQrBtn.onclick = () => {
+      if (!data.qrSvg) return;
+      const blob = new Blob([data.qrSvg], { type: 'image/svg+xml' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `${rx.id}-qr.svg`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+    };
+
+    document.getElementById('share-whatsapp').onclick = () => {
+      window.open('https://wa.me/?text=' + encodeURIComponent(fullShareText), '_blank');
+    };
+    document.getElementById('share-email').onclick = () => {
+      const subject = `Prescription - ${(rx.patient && rx.patient.name) || ''} - ${rx.id}`;
+      window.location.href = `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(fullShareText)}`;
+    };
+  } catch (err) {
+    qrBox.innerHTML = `<span class="muted">${esc(err.message)}</span>`;
+    urlInput.value = '';
+    toast(err.message);
+  }
+}
+
 async function shareCurrentGeneric() {
   syncPatientFormIntoState();
   const rx = state.currentPrescription;
   if (!rx.patient.name.trim()) { toast('Enter a patient name first.'); return; }
   await saveCurrentPrescription(false);
-  const text = buildShareText(rx, state.currentPatient);
-  if (navigator.share) {
-    try { await navigator.share({ title: `Prescription ${rx.id}`, text }); return; } catch (e) { /* user cancelled or unsupported, fall through */ }
-  }
-  openShareFallback(text, rx);
+  await sharePrescription(rx, state.currentPatient);
 }
 
 function openShareFallback(text, rx) {
   const overlay = document.getElementById('share-overlay');
   document.getElementById('share-text-preview').value = text;
-  document.getElementById('share-whatsapp').onclick = () => {
-    window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank');
-  };
-  document.getElementById('share-email').onclick = () => {
-    const subject = `Prescription - ${rx.patient.name} - ${rx.id}`;
-    window.location.href = `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(text)}`;
-  };
   document.getElementById('share-close').onclick = () => overlay.classList.add('hidden');
   overlay.classList.remove('hidden');
 }
@@ -3691,7 +4249,7 @@ function capitalizeFirst(str) {
  * stored — not the pre-capitalized keystroke.
  */
 const AUTO_CAPITALIZE_SELECTOR = [
-  '#patient-name', '#patient-address', '#cc-input',
+  '#patient-name', '#patient-address', '#pm-name', '#pm-address', '#cc-input',
   '#ph-obstetric-other', '#ph-family-details', '#ph-other-history',
   '#ph-disease-other', '#ph-allergy-other', '#ph-gynae-other',
   '#oe-other', '[data-oe-custom]',
