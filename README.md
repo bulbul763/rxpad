@@ -128,4 +128,4 @@ Runs the multi-tenant integration suite ([tests/multitenant.test.js](tests/multi
 
 ---
 
-Created with love by **Bulbul Ahmed**.
+Created with love by **Dr. Bulbul Ahmed**.
