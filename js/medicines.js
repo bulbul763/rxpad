@@ -101,45 +101,23 @@ async function seedMedicinesIfEmpty() {
   const versionRec = await db.get('settings', 'medicineDatabaseVersion');
   const installedVersion = versionRec ? versionRec.value : null;
 
-  if (bundled.length > 0 && installedVersion === BUILT_IN_MEDICINE_DB_VERSION) {
-    // Already migrated to the current bundle — don't touch anything, keep startup fast.
+  if (bundled.length > 0) {
+    // Built-in medicines are served directly from window.MEDICINE_DATABASE in memory;
+    // only tenant-specific custom/imported medicines are stored in SQLite per tenant.
     const existing = await db.getAll('medicines');
     const customCount = existing.filter((m) => m.isCustom === true).length;
-    return { migrated: false, builtInCount: existing.length - customCount, customCount, total: existing.length, source: 'bangladesh' };
+    if (installedVersion !== BUILT_IN_MEDICINE_DB_VERSION) {
+      await db.put('settings', { key: 'medicineDatabaseVersion', value: BUILT_IN_MEDICINE_DB_VERSION });
+      invalidateMedicineCache();
+      return { migrated: true, builtInCount: bundled.length, customCount, total: bundled.length + existing.length, source: 'bangladesh' };
+    }
+    return { migrated: false, builtInCount: bundled.length, customCount, total: bundled.length + existing.length, source: 'bangladesh' };
   }
 
-  if (bundled.length > 0) {
-    // Fresh install OR the bundled dataset version changed since last time.
-    const existing = await db.getAll('medicines');
-    const customMedicines = existing.filter((m) => m.isCustom === true);
-    const builtInToRemove = existing.filter((m) => !m.isCustom);
-
-    if (builtInToRemove.length) {
-      await db.bulkDelete('medicines', builtInToRemove.map((m) => m.id));
-    }
-
-    const chunkSize = 2000;
-    for (let i = 0; i < bundled.length; i += chunkSize) {
-      await db.bulkPut('medicines', bundled.slice(i, i + chunkSize));
-    }
-
-    await db.put('settings', { key: 'medicineDatabaseVersion', value: BUILT_IN_MEDICINE_DB_VERSION });
-    invalidateMedicineCache();
-
-    console.log('Built-in medicines:', bundled.length);
-    console.log('Old built-in records replaced:', builtInToRemove.length);
-    console.log('Custom medicines preserved:', customMedicines.length);
-
-    return { migrated: true, builtInCount: bundled.length, customCount: customMedicines.length, total: bundled.length + customMedicines.length, source: 'bangladesh' };
-  }
-
-  // No bundled dataset script present at all (e.g. assets/medicines-data.js
-  // missing or failed to load). Only fall back to the small demo list if
-  // the store is completely empty — never clobber existing data just
-  // because the bundle happens to be unavailable on this particular load.
+  // No bundled dataset script present at all: fall back to the small demo list if empty.
   const existingCount = await db.count('medicines');
   if (existingCount === 0) {
-    console.warn('Built-in medicine database not found (expected window.MEDICINE_DATABASE from assets/medicines-data.js). Falling back to a small demo list. Make sure assets/medicines-data.js is present and loaded before medicines.js in index.html.');
+    console.warn('Built-in medicine database not found (expected window.MEDICINE_DATABASE from assets/medicines-data.js). Falling back to a small demo list.');
     await db.bulkPut('medicines', DEMO_MEDICINES.map((m) => ({ ...m, favorite: false })));
     return { migrated: true, builtInCount: DEMO_MEDICINES.length, customCount: 0, total: DEMO_MEDICINES.length, source: 'demo' };
   }
@@ -149,10 +127,14 @@ async function seedMedicinesIfEmpty() {
   return { migrated: false, builtInCount: existing.length - customCount, customCount, total: existing.length, source: 'unknown' };
 }
 
-/* In-memory cache so autocomplete stays fast against a 20,000+ record store. */
+/* In-memory cache so autocomplete stays fast against 40,000+ records. */
 let _medicineCache = null;
 async function getAllMedicinesCached() {
-  if (!_medicineCache) _medicineCache = await db.getAll('medicines');
+  if (!_medicineCache) {
+    const tenantMeds = await db.getAll('medicines');
+    const bundled = (typeof window !== 'undefined' && Array.isArray(window.MEDICINE_DATABASE)) ? window.MEDICINE_DATABASE : [];
+    _medicineCache = bundled.length > 0 ? [...tenantMeds, ...bundled] : tenantMeds;
+  }
   return _medicineCache;
 }
 function invalidateMedicineCache() { _medicineCache = null; }

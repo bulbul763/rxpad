@@ -1,12 +1,8 @@
 /**
  * database.js
- * Thin promise-based wrapper around IndexedDB for the prescription app.
- * Stores: patients, prescriptions, medicines, investigations,
- *         adviceTemplates, oeTemplates, settings
+ * Multi-tenant API-backed persistence adapter (backed by Node.js + SQLite via @libsql/client).
+ * Preserves the exact async Interface used by RxPad modules while isolating all data per tenant.
  */
-
-const DB_NAME = 'PrescriptionAppDB';
-const DB_VERSION = 4;
 
 const STORES = {
   patients: 'id',
@@ -21,190 +17,171 @@ const STORES = {
   settings: 'key'
 };
 
+const AUTO_INC_STORES = new Set([
+  'medicines',
+  'investigations',
+  'adviceTemplates',
+  'oeTemplates',
+  'myItems',
+  'treatmentTemplates'
+]);
+
+function cloneRecord(obj) {
+  return obj === null || obj === undefined ? obj : JSON.parse(JSON.stringify(obj));
+}
+
+async function apiJson(url, options = {}) {
+  const res = await fetch(url, {
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+    ...options
+  });
+  if (res.status === 401 || res.status === 403) {
+    window.location.href = `/login?next=${encodeURIComponent(window.location.pathname)}`;
+    throw new Error('Authentication required');
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || `API request failed (${res.status})`);
+  }
+  return data;
+}
+
 class Database {
   constructor() {
-    this.db = null;
+    this.ready = false;
+    this.cache = new Map();
+    for (const s of Object.keys(STORES)) {
+      this.cache.set(s, new Map());
+    }
+    this._localAutoSeq = new Map();
+  }
+
+  _keyField(storeName) {
+    return STORES[storeName] || 'id';
+  }
+
+  _storeMap(storeName) {
+    if (!this.cache.has(storeName)) {
+      this.cache.set(storeName, new Map());
+    }
+    return this.cache.get(storeName);
+  }
+
+  _setLocal(storeName, item) {
+    const kf = this._keyField(storeName);
+    const key = item[kf];
+    if (key === undefined || key === null) return;
+    this._storeMap(storeName).set(String(key), cloneRecord(item));
   }
 
   async open() {
-    if (this.db) return this.db;
-    return new Promise((resolve, reject) => {
-      const req = indexedDB.open(DB_NAME, DB_VERSION);
+    if (this.ready) return this;
+    const bootstrap = await apiJson('/api/db/bootstrap', { method: 'GET' });
+    window.RX_SESSION = {
+      user: bootstrap.user || null,
+      tenant: bootstrap.tenant || null,
+      impersonating: Boolean(bootstrap.impersonating)
+    };
 
-      req.onupgradeneeded = (evt) => {
-        const db = evt.target.result;
+    const stores = bootstrap.stores || {};
+    for (const storeName of Object.keys(STORES)) {
+      const map = this._storeMap(storeName);
+      map.clear();
+      const rows = Array.isArray(stores[storeName]) ? stores[storeName] : [];
+      for (const item of rows) {
+        this._setLocal(storeName, item);
+      }
+    }
 
-        if (!db.objectStoreNames.contains('patients')) {
-          const s = db.createObjectStore('patients', { keyPath: 'id' });
-          s.createIndex('name', 'name', { unique: false });
-          s.createIndex('phone', 'phone', { unique: false });
-        }
-        if (!db.objectStoreNames.contains('prescriptions')) {
-          const s = db.createObjectStore('prescriptions', { keyPath: 'id' });
-          s.createIndex('patientId', 'patientId', { unique: false });
-          s.createIndex('createdAt', 'createdAt', { unique: false });
-        }
-        if (!db.objectStoreNames.contains('medicines')) {
-          const s = db.createObjectStore('medicines', { keyPath: 'id', autoIncrement: true });
-          s.createIndex('brandName', 'brandName', { unique: false });
-          s.createIndex('genericName', 'genericName', { unique: false });
-        }
-        if (!db.objectStoreNames.contains('investigations')) {
-          const s = db.createObjectStore('investigations', { keyPath: 'id', autoIncrement: true });
-          s.createIndex('name', 'name', { unique: false });
-          s.createIndex('category', 'category', { unique: false });
-        }
-        if (!db.objectStoreNames.contains('adviceTemplates')) {
-          const s = db.createObjectStore('adviceTemplates', { keyPath: 'id', autoIncrement: true });
-          s.createIndex('text', 'text', { unique: false });
-        }
-        if (!db.objectStoreNames.contains('oeTemplates')) {
-          db.createObjectStore('oeTemplates', { keyPath: 'id', autoIncrement: true });
-        }
-        if (!db.objectStoreNames.contains('myItems')) {
-          const s = db.createObjectStore('myItems', { keyPath: 'id', autoIncrement: true });
-          s.createIndex('category', 'category', { unique: false });
-        }
-        if (!db.objectStoreNames.contains('treatmentTemplates')) {
-          const s = db.createObjectStore('treatmentTemplates', { keyPath: 'id', autoIncrement: true });
-          s.createIndex('diagnosis', 'diagnosis', { unique: false });
-        }
-        if (!db.objectStoreNames.contains('medicinePreferences')) {
-          db.createObjectStore('medicinePreferences', { keyPath: 'key' });
-        }
-        if (!db.objectStoreNames.contains('settings')) {
-          db.createObjectStore('settings', { keyPath: 'key' });
-        }
-      };
+    this.ready = true;
+    return this;
+  }
 
-      req.onsuccess = (evt) => {
-        this.db = evt.target.result;
-        resolve(this.db);
-      };
-      req.onerror = (evt) => reject(evt.target.error);
-      req.onblocked = () => reject(new Error('Database upgrade blocked. Please close other tabs of this app.'));
+  async put(storeName, value) {
+    const kf = this._keyField(storeName);
+    const item = cloneRecord(value);
+    const res = await apiJson(`/api/db/${encodeURIComponent(storeName)}/item`, {
+      method: 'PUT',
+      body: JSON.stringify({ item })
+    });
+    if (res.key !== null && res.key !== undefined && (item[kf] === undefined || item[kf] === null || item[kf] === '')) {
+      item[kf] = res.key;
+    }
+    this._setLocal(storeName, item);
+    return item[kf];
+  }
+
+  async bulkPut(storeName, values) {
+    if (!Array.isArray(values) || values.length === 0) return;
+    const kf = this._keyField(storeName);
+    const items = values.map((v) => cloneRecord(v));
+    const res = await apiJson(`/api/db/${encodeURIComponent(storeName)}/bulk-put`, {
+      method: 'POST',
+      body: JSON.stringify({ items })
+    });
+    const keys = Array.isArray(res.keys) ? res.keys : [];
+    items.forEach((item, idx) => {
+      if ((item[kf] === undefined || item[kf] === null || item[kf] === '') && keys[idx] !== undefined) {
+        item[kf] = keys[idx];
+      }
+      this._setLocal(storeName, item);
     });
   }
 
-  tx(storeName, mode = 'readonly') {
-    return this.db.transaction(storeName, mode).objectStore(storeName);
-  }
-
-  put(storeName, value) {
-    return new Promise((resolve, reject) => {
-      try {
-        const req = this.tx(storeName, 'readwrite').put(value);
-        req.onsuccess = () => resolve(req.result);
-        req.onerror = (e) => reject(e.target.error);
-      } catch (err) { reject(err); }
+  async bulkDelete(storeName, keys) {
+    if (!Array.isArray(keys) || keys.length === 0) return;
+    await apiJson(`/api/db/${encodeURIComponent(storeName)}/bulk-delete`, {
+      method: 'POST',
+      body: JSON.stringify({ keys })
     });
+    const map = this._storeMap(storeName);
+    keys.forEach((k) => map.delete(String(k)));
   }
 
-  bulkPut(storeName, values) {
-    return new Promise((resolve, reject) => {
-      try {
-        const store = this.tx(storeName, 'readwrite');
-        values.forEach((v) => store.put(v));
-        store.transaction.oncomplete = () => resolve();
-        store.transaction.onerror = (e) => reject(e.target.error);
-      } catch (err) { reject(err); }
+  async get(storeName, key) {
+    const rec = this._storeMap(storeName).get(String(key));
+    return rec ? cloneRecord(rec) : null;
+  }
+
+  async getAll(storeName) {
+    return Array.from(this._storeMap(storeName).values()).map((r) => cloneRecord(r));
+  }
+
+  async delete(storeName, key) {
+    await apiJson(`/api/db/${encodeURIComponent(storeName)}/item/${encodeURIComponent(String(key))}`, {
+      method: 'DELETE'
     });
+    this._storeMap(storeName).delete(String(key));
   }
 
-  bulkDelete(storeName, keys) {
-    return new Promise((resolve, reject) => {
-      try {
-        const store = this.tx(storeName, 'readwrite');
-        keys.forEach((k) => store.delete(k));
-        store.transaction.oncomplete = () => resolve();
-        store.transaction.onerror = (e) => reject(e.target.error);
-      } catch (err) { reject(err); }
-    });
+  async clear(storeName) {
+    await apiJson(`/api/db/${encodeURIComponent(storeName)}`, { method: 'DELETE' });
+    this._storeMap(storeName).clear();
   }
 
-  get(storeName, key) {
-    return new Promise((resolve, reject) => {
-      try {
-        const req = this.tx(storeName).get(key);
-        req.onsuccess = () => resolve(req.result || null);
-        req.onerror = (e) => reject(e.target.error);
-      } catch (err) { reject(err); }
-    });
+  async clearAll() {
+    await apiJson('/api/db', { method: 'DELETE' });
+    for (const s of Object.keys(STORES)) {
+      this._storeMap(s).clear();
+    }
   }
 
-  getAll(storeName) {
-    return new Promise((resolve, reject) => {
-      try {
-        const req = this.tx(storeName).getAll();
-        req.onsuccess = () => resolve(req.result || []);
-        req.onerror = (e) => reject(e.target.error);
-      } catch (err) { reject(err); }
-    });
-  }
-
-  delete(storeName, key) {
-    return new Promise((resolve, reject) => {
-      try {
-        const req = this.tx(storeName, 'readwrite').delete(key);
-        req.onsuccess = () => resolve();
-        req.onerror = (e) => reject(e.target.error);
-      } catch (err) { reject(err); }
-    });
-  }
-
-  clear(storeName) {
-    return new Promise((resolve, reject) => {
-      try {
-        const req = this.tx(storeName, 'readwrite').clear();
-        req.onsuccess = () => resolve();
-        req.onerror = (e) => reject(e.target.error);
-      } catch (err) { reject(err); }
-    });
-  }
-
-  clearAll() {
-    return Promise.all(Object.keys(STORES).map((s) => this.clear(s)));
-  }
-
-  count(storeName) {
-    return new Promise((resolve, reject) => {
-      try {
-        const req = this.tx(storeName).count();
-        req.onsuccess = () => resolve(req.result);
-        req.onerror = (e) => reject(e.target.error);
-      } catch (err) { reject(err); }
-    });
+  async count(storeName) {
+    return this._storeMap(storeName).size;
   }
 }
 
 const db = new Database();
 
-/* ---------- ID generation ---------- */
+/* ---------- ID generation (server-atomic per tenant) ---------- */
 
-async function generateDailyId(prefix, storeName) {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(now.getDate()).padStart(2, '0');
-  const datePart = `${y}${m}${d}`;
-  const key = `${prefix}-${datePart}`;
-
-  const settingsKey = `seq_${key}`;
-  let seqRec = await db.get('settings', settingsKey);
-  let next = seqRec ? seqRec.value + 1 : 1;
-
-  // Guard against collisions with existing records (e.g. after a restored backup).
-  let candidate;
-  do {
-    candidate = `${key}-${String(next).padStart(4, '0')}`;
-    const existing = await db.get(storeName, candidate);
-    if (!existing) break;
-    next += 1;
-  } while (true);
-
-  await db.put('settings', { key: settingsKey, value: next });
-  return candidate;
+async function generateDailyId(prefix) {
+  const res = await apiJson(`/api/db/generate-id/${encodeURIComponent(prefix)}`, {
+    method: 'POST'
+  });
+  return res.id;
 }
 
-const generatePatientId = () => generateDailyId('PT', 'patients');
-const generatePrescriptionId = () => generateDailyId('RX', 'prescriptions');
+const generatePatientId = () => generateDailyId('PT');
+const generatePrescriptionId = () => generateDailyId('RX');

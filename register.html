@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Register Doctor Account — RxPad</title>
+  <link rel="stylesheet" href="/css/portal.css" />
+</head>
+<body>
+  <header class="portal-nav">
+    <div class="portal-nav-inner">
+      <a href="/" class="brand">
+        <span class="brand-mark">℞</span>
+        <span>Rx<span class="brand-accent">Pad</span></span>
+      </a>
+      <div class="nav-actions">
+        <a href="/" class="btn btn-sm">Home</a>
+        <a href="/login" class="btn btn-sm">Sign In</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="auth-shell">
+    <section class="auth-card auth-card-wide">
+      <h1>Create your Doctor Account</h1>
+      <p class="auth-subtitle">Set up your private clinic prescription workspace in seconds.</p>
+
+      <div id="reg-error" class="alert alert-error hidden"></div>
+
+      <form id="reg-form" class="form-grid" novalidate>
+        <div class="form-row-2">
+          <div class="field">
+            <label for="reg-fullname">Doctor / Full Name *</label>
+            <input type="text" id="reg-fullname" placeholder="Dr. Ayesha Rahman" required autofocus />
+          </div>
+          <div class="field">
+            <label for="reg-clinic">Clinic / Hospital Name</label>
+            <input type="text" id="reg-clinic" placeholder="City Care Clinic" />
+          </div>
+        </div>
+
+        <div class="form-row-2">
+          <div class="field">
+            <label for="reg-email">Email Address *</label>
+            <input type="email" id="reg-email" placeholder="dr.ayesha@clinic.com" required autocomplete="email" />
+          </div>
+          <div class="field">
+            <label for="reg-phone">Mobile / Phone</label>
+            <input type="text" id="reg-phone" placeholder="+880 17..." />
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="reg-bmdc">Registration / BMDC No. (optional)</label>
+          <input type="text" id="reg-bmdc" placeholder="A-12345" />
+        </div>
+
+        <div class="form-row-2">
+          <div class="field">
+            <label for="reg-password">Password * (min 6 chars)</label>
+            <div class="password-wrap">
+              <input type="password" id="reg-password" placeholder="Create password" required autocomplete="new-password" />
+              <button type="button" class="password-toggle" id="toggle-reg-pwd">Show</button>
+            </div>
+          </div>
+          <div class="field">
+            <label for="reg-confirm">Confirm Password *</label>
+            <input type="password" id="reg-confirm" placeholder="Repeat password" required autocomplete="new-password" />
+          </div>
+        </div>
+
+        <button type="submit" id="reg-submit" class="btn btn-primary btn-block btn-lg">Create Account &amp; Open RxPad</button>
+      </form>
+
+      <div class="auth-footer">
+        Already registered? <a href="/login">Sign in to your account</a>
+      </div>
+    </section>
+  </main>
+
+  <footer class="portal-footer">
+    RxPad — Created with love by <strong>Bulbul Ahmed</strong>
+  </footer>
+
+  <script>
+    const form = document.getElementById('reg-form');
+    const errorEl = document.getElementById('reg-error');
+    const submitBtn = document.getElementById('reg-submit');
+    const pwdInput = document.getElementById('reg-password');
+    const toggleBtn = document.getElementById('toggle-reg-pwd');
+
+    toggleBtn.addEventListener('click', () => {
+      const isPwd = pwdInput.type === 'password';
+      pwdInput.type = isPwd ? 'text' : 'password';
+      toggleBtn.textContent = isPwd ? 'Hide' : 'Show';
+    });
+
+    function showError(msg) {
+      errorEl.textContent = msg;
+      errorEl.classList.remove('hidden');
+    }
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      errorEl.classList.add('hidden');
+
+      const fullName = document.getElementById('reg-fullname').value.trim();
+      const clinicName = document.getElementById('reg-clinic').value.trim();
+      const email = document.getElementById('reg-email').value.trim();
+      const phone = document.getElementById('reg-phone').value.trim();
+      const regNumber = document.getElementById('reg-bmdc').value.trim();
+      const password = pwdInput.value;
+      const confirm = document.getElementById('reg-confirm').value;
+
+      if (!fullName) return showError('Please enter your full name.');
+      if (!email) return showError('Please enter a valid email address.');
+      if (password.length < 6) return showError('Password must be at least 6 characters.');
+      if (password !== confirm) return showError('Passwords do not match.');
+
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'Creating workspace…';
+
+      try {
+        const res = await fetch('/api/auth/register', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({ fullName, clinicName, email, phone, regNumber, password })
+        });
+        const data = await res.json();
+
+        if (!res.ok) {
+          showError(data.error || 'Registration failed.');
+          submitBtn.disabled = false;
+          submitBtn.textContent = 'Create Account & Open RxPad';
+          return;
+        }
+
+        window.location.href = data.redirectTo || '/rx';
+      } catch (err) {
+        showError('Network error while connecting to server.');
+        submitBtn.disabled = false;
+        submitBtn.textContent = 'Create Tenant & Open RxPad';
+      }
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RxPad — Digital Clinical Prescription Platform</title>
+  <link rel="stylesheet" href="/css/portal.css" />
+</head>
+<body>
+  <header class="portal-nav">
+    <div class="portal-nav-inner">
+      <a href="/" class="brand">
+        <span class="brand-mark">℞</span>
+        <span>Rx<span class="brand-accent">Pad</span></span>
+      </a>
+      <nav class="nav-links">
+        <a href="#features" class="nav-link">Features</a>
+        <a href="#privacy" class="nav-link">Private Workspaces</a>
+        <a href="#workflow" class="nav-link">Clinical Workflow</a>
+      </nav>
+      <div class="nav-actions" id="nav-auth-actions">
+        <a href="/login" class="btn">Sign In</a>
+        <a href="/register" class="btn btn-primary">Register Clinic / Doctor</a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div>
+        <div class="hero-badge">Digital Prescription Pad for Doctors &amp; Clinics</div>
+        <h1>Fast, structured prescribing in your own <span>private clinic workspace</span>.</h1>
+        <p class="hero-lead">
+          RxPad gives every doctor and clinic a dedicated prescription pad with 40,600+ Bangladesh medicine brands,
+          reusable treatment templates, patient history, and print-ready A4 prescriptions.
+        </p>
+        <div class="hero-cta" id="hero-cta-actions">
+          <a href="/register" class="btn btn-primary btn-lg">Create Doctor Account</a>
+          <a href="/login" class="btn btn-lg">Sign In</a>
+        </div>
+        <div class="hero-metrics">
+          <div class="hero-metric">
+            <strong>40,600+</strong>
+            <span>Built-in Medicine Brands</span>
+          </div>
+          <div class="hero-metric">
+            <strong>Private Records</strong>
+            <span>Dedicated Workspace Per Doctor</span>
+          </div>
+          <div class="hero-metric">
+            <strong>Print-Ready A4</strong>
+            <span>Custom Header, Logo &amp; Signature</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="preview-card" aria-label="Platform capabilities overview">
+        <div class="preview-card-head">
+          <span>Inside Your RxPad Workspace</span>
+          <div class="preview-dots"><span></span><span></span><span></span></div>
+        </div>
+        <div class="preview-card-body">
+          <div class="preview-row">
+            <div>
+              <strong>Chief Complaints, O/E &amp; History</strong>
+              <small>Quick picks, vitals, previous disease &amp; OB/GYN history</small>
+            </div>
+            <span class="badge badge-active">Clinical</span>
+          </div>
+          <div class="preview-row">
+            <div>
+              <strong>Smart Medicine Search &amp; Templates</strong>
+              <small>Brand &amp; generic autocomplete with remembered dose defaults</small>
+            </div>
+            <span class="badge badge-user">℞ Fast</span>
+          </div>
+          <div class="preview-row">
+            <div>
+              <strong>Bilingual Advice &amp; Follow-up</strong>
+              <small>Disease-wise Bengali &amp; English patient instructions</small>
+            </div>
+            <span class="badge badge-active">Bilingual</span>
+          </div>
+          <div class="preview-row">
+            <div>
+              <strong>Private Clinic Account</strong>
+              <small>Your patients, Rx history &amp; clinic branding stay strictly yours</small>
+            </div>
+            <span class="badge badge-active">Private</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="features">
+      <div class="section-header">
+        <h2>Built for Real-World Clinical Workflows</h2>
+        <p>Fast keyboard-driven prescribing designed for busy outpatient consultations.</p>
+      </div>
+      <div class="feature-grid">
+        <article class="feature-card">
+          <div class="feature-icon">℞</div>
+          <h3>Fast Medicine Autocomplete</h3>
+          <p>Instant search across 40,600+ brand &amp; generic medicines, plus your own custom medicines, favorites, and remembered dosing defaults.</p>
+        </article>
+        <article class="feature-card" id="privacy">
+          <div class="feature-icon">🏥</div>
+          <h3>Private Doctor Workspaces</h3>
+          <p>Every registered doctor or clinic gets an independent, password-protected workspace. Patient records, Rx history, clinic logos, and templates stay completely separate.</p>
+        </article>
+        <article class="feature-card" id="workflow">
+          <div class="feature-icon">📋</div>
+          <h3>Patient History &amp; Templates</h3>
+          <p>Look up returning patients by name, ID, or phone, review past prescriptions, and apply saved diagnosis treatment templates in one click.</p>
+        </article>
+        <article class="feature-card">
+          <div class="feature-icon">🖨️</div>
+          <h3>Custom A4 Print &amp; Branding</h3>
+          <p>Configure your header typography, clinic logo, doctor signature, watermark, and print footers with a live zoomable A4 preview.</p>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <footer class="portal-footer">
+    RxPad — Digital Clinical Prescription Platform · Created with love by <strong>Bulbul Ahmed</strong>
+  </footer>
+
+  <script>
+    (async function hydrateNav() {
+      try {
+        const res = await fetch('/api/auth/me', { credentials: 'same-origin' });
+        const data = await res.json();
+        if (!data || !data.authenticated) return;
+
+        const nav = document.getElementById('nav-auth-actions');
+        const heroCta = document.getElementById('hero-cta-actions');
+        const isAdmin = data.user && data.user.role === 'admin';
+        const displayName = data.user.fullName || data.user.email;
+
+        nav.innerHTML = `
+          <span class="badge ${isAdmin ? 'badge-admin' : 'badge-user'}">${isAdmin ? 'Admin' : 'Tenant'}: ${escapeHtml(displayName)}</span>
+          ${isAdmin ? '<a href="/admin" class="btn btn-accent btn-sm">Admin Console</a>' : ''}
+          <a href="/rx" class="btn btn-primary btn-sm">Open RxPad</a>
+          <button type="button" id="home-logout-btn" class="btn btn-sm">Logout</button>
+        `;
+
+        heroCta.innerHTML = `
+          <a href="/rx" class="btn btn-primary btn-lg">Open RxPad Workspace</a>
+          ${isAdmin ? '<a href="/admin" class="btn btn-accent btn-lg">Open Admin Console</a>' : ''}
+        `;
+
+        document.getElementById('home-logout-btn').addEventListener('click', async () => {
+          await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
+          window.location.reload();
+        });
+      } catch (e) {
+        // Ignore when checking session
+      }
+    })();
+
+    function escapeHtml(str) {
+      return String(str || '').replace(/[&<>"']/g, (c) => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[c]));
+    }
+  </script>
+</body>
+</html>

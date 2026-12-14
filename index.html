@@ -4,15 +4,22 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>RxPad — Prescription Writer</title>
-<link rel="stylesheet" href="css/style.css" />
+<link rel="stylesheet" href="/css/style.css" />
 </head>
 <body>
+
+<!-- ============ IMPERSONATION BANNER (ADMIN ONLY) ============ -->
+<div id="impersonation-banner" class="impersonation-banner hidden">
+  <span id="impersonation-label">Admin Mode: Viewing Tenant Workspace</span>
+  <button type="button" id="btn-exit-impersonate" class="btn btn-small">Return to Admin Console</button>
+</div>
 
 <!-- ============ TOP BAR ============ -->
 <header id="topbar">
   <div class="topbar-left">
-    <span class="app-logo">Rx<span class="app-logo-accent">Pad</span></span>
+    <a href="/" class="app-logo" style="text-decoration:none;" title="RxPad Home">Rx<span class="app-logo-accent">Pad</span></a>
     <span id="topbar-doctor-name" class="topbar-doctor"></span>
+    <span id="topbar-tenant-badge" class="topbar-id hidden"></span>
   </div>
   <div class="topbar-center">
     <span id="clock-date"></span>
@@ -30,6 +37,8 @@
     <button id="btn-history" class="btn btn-icon" title="All prescriptions" tabindex="-1">All Rx</button>
     <button id="btn-theme" class="btn btn-icon" title="Toggle dark mode" tabindex="-1">◐</button>
     <button id="btn-settings" class="btn btn-icon" title="Settings" tabindex="-1">⚙</button>
+    <a id="btn-admin" href="/admin" class="btn hidden" title="Admin Console" tabindex="-1">Admin</a>
+    <button id="btn-logout" class="btn" title="Sign out" tabindex="-1">Logout</button>
   </div>
 </header>
 
@@ -395,7 +404,7 @@
       <section class="panel settings-pane hidden" id="settings-body-database" role="tabpanel">
         <h3 class="panel-title">Database</h3>
         <div class="settings-section-body">
-        <p class="settings-note">Patient records are stored locally in this browser. Regularly export a backup to prevent accidental data loss.</p>
+        <p class="settings-note">Patient records are securely stored in your isolated tenant SQLite database on the server. Export a JSON backup anytime for offline archiving.</p>
         <div class="settings-btn-row">
           <button id="export-backup-btn" class="btn">Export Full Backup</button>
           <label class="btn btn-file">Import Backup<input type="file" id="import-backup-input" accept="application/json" hidden /></label>
@@ -574,17 +583,21 @@
 
 <div id="toast" class="toast"></div>
 
-<script src="assets/medicines-data.js"></script>
-<script src="js/database.js"></script>
-<script src="js/medicines.js"></script>
-<script src="js/medicine-preferences.js"></script>
-<script src="js/investigations.js"></script>
-<script src="js/advice-catalog.js"></script>
-<script src="js/templates.js"></script>
-<script src="js/custom-items.js"></script>
-<script src="js/treatment-templates.js"></script>
-<script src="js/bangla.js"></script>
-<script src="js/print.js"></script>
-<script src="js/app.js"></script>
+<footer class="app-footer">
+  RxPad — Created with love by <strong>Bulbul Ahmed</strong>
+</footer>
+
+<script src="/assets/medicines-data.js"></script>
+<script src="/js/database.js"></script>
+<script src="/js/medicines.js"></script>
+<script src="/js/medicine-preferences.js"></script>
+<script src="/js/investigations.js"></script>
+<script src="/js/advice-catalog.js"></script>
+<script src="/js/templates.js"></script>
+<script src="/js/custom-items.js"></script>
+<script src="/js/treatment-templates.js"></script>
+<script src="/js/bangla.js"></script>
+<script src="/js/print.js"></script>
+<script src="/js/app.js"></script>
 </body>
 </html>

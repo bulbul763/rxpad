@@ -8,6 +8,8 @@ const state = {
   usage: { cc: new Map(), inv: new Map() },
   currentPatient: null,       // saved patient record, or null until first save
   currentPrescription: null,  // working prescription object (in-memory)
+  currentSettingsPane: 'doctor',
+  historyPatientFilter: null,
   saveTimer: null,
   savedOnce: false
 };
@@ -134,6 +136,7 @@ async function init() {
     await buildPreviousHistoryUI();
     await buildDiagnosisUI();
     wireTopbar();
+    renderTenantSessionUI();
     wireShortcuts();
     wireAutoCapitalize();
     wirePatientSection();
@@ -152,6 +155,7 @@ async function init() {
     startClock();
     await newPrescription(false);
     renderDoctorNameInTopbar();
+    window.addEventListener('popstate', () => { applyRouteFromLocation(); });
 
     if (medSeed && medSeed.migrated) {
       if (medSeed.source === 'bangladesh') {
@@ -161,7 +165,7 @@ async function init() {
       }
     }
 
-    showView('main');
+    await applyRouteFromLocation();
   } catch (err) {
     console.error('Startup error:', err);
     showFatalError('The app hit an error while starting up: ' + err.message + ' — check the browser console for details.');
@@ -169,7 +173,7 @@ async function init() {
 }
 
 function showFatalError(msg) {
-  document.body.innerHTML = `<div class="fatal-error"><h2>Something went wrong</h2><p>${esc(msg)}</p><p>Try reloading the page. If the problem continues, your browser may not support IndexedDB, or storage may be blocked for this page.</p></div>`;
+  document.body.innerHTML = `<div class="fatal-error"><h2>Something went wrong</h2><p>${esc(msg)}</p><p>Try reloading the page or <a href="/login">signing in again</a>.</p></div>`;
 }
 
 function deepMerge(base, override) {
@@ -202,10 +206,130 @@ function startClock() {
 /* Views                                                             */
 /* ---------------------------------------------------------------- */
 
+const PANE_TO_ROUTE = {
+  shortcuts: '/settings/shortcuts',
+  doctor: '/settings/doctor',
+  display: '/settings/display',
+  bodytext: '/settings/bodytext',
+  watermark: '/settings/watermark',
+  database: '/settings/database',
+  meddb: '/settings/meddb',
+  templates: '/templates',
+  advice: '/advice',
+  customitems: '/custom-items'
+};
+
+const ROUTE_TO_PANE = {
+  '/settings': 'doctor',
+  '/settings/shortcuts': 'shortcuts',
+  '/settings/doctor': 'doctor',
+  '/settings/display': 'display',
+  '/settings/bodytext': 'bodytext',
+  '/settings/watermark': 'watermark',
+  '/settings/database': 'database',
+  '/settings/meddb': 'meddb',
+  '/settings/templates': 'templates',
+  '/settings/advice': 'advice',
+  '/settings/customitems': 'customitems',
+  '/settings/custom-items': 'customitems',
+  '/templates': 'templates',
+  '/advice': 'advice',
+  '/custom-items': 'customitems'
+};
+
 function showView(name) {
   ['main', 'history', 'settings'].forEach((v) => {
     document.getElementById(`view-${v}`).classList.toggle('hidden', v !== name);
   });
+}
+
+function getCurrentRxRoute() {
+  const rxId = state.currentPrescription && state.currentPrescription.id;
+  return rxId ? `/rx/${encodeURIComponent(rxId)}` : '/rx';
+}
+
+function navigateTo(pathname, { replace = false } = {}) {
+  if (window.location.pathname !== pathname) {
+    if (replace) window.history.replaceState(null, '', pathname);
+    else window.history.pushState(null, '', pathname);
+  }
+  return applyRouteFromLocation();
+}
+
+async function openPrescriptionById(id) {
+  const rx = await db.get('prescriptions', id);
+  if (!rx) {
+    toast(`Prescription "${id}" was not found.`);
+    return false;
+  }
+  state.currentPrescription = ensureBackwardCompat(rx);
+  state.currentPatient = rx.patientId ? await db.get('patients', rx.patientId) : null;
+  state.savedOnce = true;
+  renderAll();
+  document.getElementById('topbar-rx-id').textContent = `Rx: ${rx.id}`;
+  document.getElementById('topbar-patient-id').textContent = `Patient: ${rx.patientId || '(new)'}`;
+  setSaveStatus('Loaded from history');
+  return true;
+}
+
+async function applyRouteFromLocation() {
+  const pathname = window.location.pathname.replace(/\/+$/, '') || '/rx';
+
+  // /history or /history/patient/:patientId
+  if (pathname === '/history') {
+    state.historyPatientFilter = null;
+    showView('history');
+    document.title = 'Prescription History — RxPad';
+    await renderHistoryList();
+    return;
+  }
+
+  const patHistMatch = pathname.match(/^\/history\/patient\/([^/]+)$/);
+  if (patHistMatch) {
+    const patientId = decodeURIComponent(patHistMatch[1]);
+    state.historyPatientFilter = patientId;
+    showView('history');
+    document.title = `Patient History (${patientId}) — RxPad`;
+    await renderHistoryList(patientId);
+    return;
+  }
+
+  // Settings & top-level clinical catalog routes (/settings/*, /templates, /advice, /custom-items)
+  if (ROUTE_TO_PANE[pathname]) {
+    const pane = ROUTE_TO_PANE[pathname];
+    state.currentSettingsPane = pane;
+    showView('settings');
+    loadSettingsIntoForm();
+    renderMyItemsSettings();
+    renderTemplatesSettings();
+    showSettingsPane(pane);
+    document.title = `${pane === 'templates' ? 'Treatment Templates' : pane === 'advice' ? 'Advice by Disease' : pane === 'customitems' ? 'My Custom Items' : 'Settings'} — RxPad`;
+    return;
+  }
+
+  // /rx/:rxId
+  const rxMatch = pathname.match(/^\/rx\/([^/]+)$/);
+  if (rxMatch) {
+    const rxId = decodeURIComponent(rxMatch[1]);
+    if (!state.currentPrescription || state.currentPrescription.id !== rxId) {
+      const ok = await openPrescriptionById(rxId);
+      if (!ok) {
+        window.history.replaceState(null, '', '/rx');
+      }
+    }
+    showView('main');
+    document.title = state.currentPrescription && state.currentPrescription.id
+      ? `Rx ${state.currentPrescription.id} — RxPad`
+      : 'RxPad — Prescription Writer';
+    return;
+  }
+
+  // Default /rx
+  if (pathname !== '/rx') {
+    window.history.replaceState(null, '', '/rx');
+  }
+  showView('main');
+  document.title = 'RxPad — Prescription Writer';
 }
 
 /* ---------------------------------------------------------------- */
@@ -213,19 +337,61 @@ function showView(name) {
 /* ---------------------------------------------------------------- */
 
 function wireTopbar() {
-  document.getElementById('btn-new').addEventListener('click', () => newPrescription(true));
+  document.getElementById('btn-new').addEventListener('click', async () => {
+    await newPrescription(true);
+    await navigateTo('/rx');
+  });
   document.getElementById('btn-save').addEventListener('click', () => saveCurrentPrescription(true));
   document.getElementById('btn-print').addEventListener('click', () => openPrintPreview());
   document.getElementById('btn-share').addEventListener('click', () => shareCurrentGeneric());
-  document.getElementById('btn-history').addEventListener('click', () => { showView('history'); renderHistoryList(); });
+  document.getElementById('btn-history').addEventListener('click', () => navigateTo('/history'));
   document.getElementById('btn-patient-history').addEventListener('click', () => {
     if (!state.currentPatient) { toast('Save the prescription first to create a patient record.'); return; }
-    showView('history'); renderHistoryList(state.currentPatient.id);
+    navigateTo(`/history/patient/${encodeURIComponent(state.currentPatient.id)}`);
   });
-  document.getElementById('btn-settings').addEventListener('click', () => { showView('settings'); loadSettingsIntoForm(); renderMyItemsSettings(); renderTemplatesSettings(); });
-  document.getElementById('btn-back-main').addEventListener('click', () => showView('main'));
-  document.getElementById('btn-back-main-2').addEventListener('click', () => showView('main'));
+  document.getElementById('btn-settings').addEventListener('click', () => {
+    navigateTo(PANE_TO_ROUTE[state.currentSettingsPane] || '/settings/doctor');
+  });
+  document.getElementById('btn-back-main').addEventListener('click', () => navigateTo(getCurrentRxRoute()));
+  document.getElementById('btn-back-main-2').addEventListener('click', () => navigateTo(getCurrentRxRoute()));
   document.getElementById('btn-theme').addEventListener('click', toggleTheme);
+  document.getElementById('btn-logout').addEventListener('click', async () => {
+    try {
+      await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
+    } catch {}
+    window.location.href = '/login';
+  });
+  const exitImpBtn = document.getElementById('btn-exit-impersonate');
+  if (exitImpBtn) {
+    exitImpBtn.addEventListener('click', async () => {
+      try {
+        await fetch('/api/admin/stop-impersonate', { method: 'POST', credentials: 'same-origin' });
+      } catch {}
+      window.location.href = '/admin';
+    });
+  }
+}
+
+function renderTenantSessionUI() {
+  const sess = window.RX_SESSION;
+  if (!sess) return;
+  const badge = document.getElementById('topbar-tenant-badge');
+  if (badge && sess.tenant) {
+    badge.textContent = sess.tenant.clinicName
+      ? `${sess.tenant.clinicName} (${sess.tenant.email})`
+      : sess.tenant.email;
+    badge.classList.remove('hidden');
+  }
+  const adminBtn = document.getElementById('btn-admin');
+  if (adminBtn && sess.user && sess.user.role === 'admin') {
+    adminBtn.classList.remove('hidden');
+  }
+  const impBanner = document.getElementById('impersonation-banner');
+  const impLabel = document.getElementById('impersonation-label');
+  if (impBanner && sess.impersonating && sess.tenant) {
+    impLabel.textContent = `Admin Impersonation Mode: Managing tenant "${sess.tenant.fullName}" (${sess.tenant.email})`;
+    impBanner.classList.remove('hidden');
+  }
 }
 
 function renderDoctorNameInTopbar() {
@@ -429,6 +595,9 @@ async function saveCurrentPrescription(showToast) {
 
   document.getElementById('topbar-rx-id').textContent = `Rx: ${rx.id}`;
   document.getElementById('topbar-patient-id').textContent = `Patient: ${state.currentPatient.id}`;
+  if (window.location.pathname === '/rx') {
+    window.history.replaceState(null, '', `/rx/${encodeURIComponent(rx.id)}`);
+  }
   setSaveStatus('✓ Saved locally at ' + formatTime(new Date()));
   if (showToast) toast('Prescription saved.');
   return true;
@@ -2528,7 +2697,7 @@ function renderAll() {
 /* ---------------------------------------------------------------- */
 
 function wireHistoryView() {
-  document.getElementById('history-search').addEventListener('input', debounce(() => renderHistoryList(), 200));
+  document.getElementById('history-search').addEventListener('input', debounce(() => renderHistoryList(state.historyPatientFilter), 200));
 }
 
 async function renderHistoryList(filterPatientId) {
@@ -2614,14 +2783,8 @@ async function handleHistoryAction(action, id) {
   const rx = await db.get('prescriptions', id);
   if (!rx) return;
   if (action === 'open') {
-    state.currentPrescription = ensureBackwardCompat(rx);
-    state.currentPatient = await db.get('patients', rx.patientId);
-    state.savedOnce = true;
-    renderAll();
-    document.getElementById('topbar-rx-id').textContent = `Rx: ${rx.id}`;
-    document.getElementById('topbar-patient-id').textContent = `Patient: ${rx.patientId}`;
-    setSaveStatus('Loaded from history');
-    showView('main');
+    await openPrescriptionById(id);
+    await navigateTo(`/rx/${encodeURIComponent(rx.id)}`);
   } else if (action === 'duplicate') {
     const patient = await db.get('patients', rx.patientId);
     const newRx = ensureBackwardCompat(JSON.parse(JSON.stringify(rx)));
@@ -2636,14 +2799,14 @@ async function handleHistoryAction(action, id) {
     document.getElementById('topbar-rx-id').textContent = `Rx: ${newRx.id}`;
     document.getElementById('topbar-patient-id').textContent = `Patient: ${patient ? patient.id : ''}`;
     toast('Duplicated as a new prescription for follow-up.');
-    showView('main');
+    await navigateTo(`/rx/${encodeURIComponent(newRx.id)}`);
   } else if (action === 'print') {
     const patient = await db.get('patients', rx.patientId);
     showPrintPreviewModal(rx, patient);
   } else if (action === 'delete') {
     if (confirm(`Delete prescription ${id}? This cannot be undone.`)) {
       await db.delete('prescriptions', id);
-      renderHistoryList();
+      renderHistoryList(state.historyPatientFilter);
     }
   }
 }
@@ -2793,7 +2956,10 @@ function wireSettingsView() {
   // closes the previously open one. The open heading is highlighted.
   wireAdviceSettings();
   document.querySelectorAll('.settings-nav-item').forEach((btn) => {
-    btn.addEventListener('click', () => showSettingsPane(btn.dataset.pane));
+    btn.addEventListener('click', () => {
+      const route = PANE_TO_ROUTE[btn.dataset.pane] || '/settings/doctor';
+      navigateTo(route);
+    });
   });
   showSettingsPane('doctor');
 
@@ -3473,7 +3639,7 @@ async function handleInvestigationImport(file) {
 }
 
 async function clearAllData() {
-  if (!confirm('This will permanently delete ALL patients, prescriptions, and custom data on this device. This cannot be undone. Continue?')) return;
+  if (!confirm('This will permanently delete ALL patients, prescriptions, and custom data in this tenant workspace. This cannot be undone. Continue?')) return;
   if (!confirm('Are you absolutely sure? Consider exporting a backup first.')) return;
   await db.clearAll();
   await Promise.all([seedMedicinesIfEmpty(), seedInvestigationsIfEmpty().then(normalizeBuiltInInvestigations), removeLegacyAdvice()]);
@@ -3485,7 +3651,7 @@ async function clearAllData() {
   toast('All data cleared.');
   await newPrescription(false);
   loadSettingsIntoForm();
-  showView('main');
+  await navigateTo('/rx', { replace: true });
 }
 
 /* ---------------------------------------------------------------- */
