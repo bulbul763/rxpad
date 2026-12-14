@@ -430,6 +430,18 @@ a:hover { text-decoration: underline; }
 .badge-suspended { background: var(--danger-tint); color: var(--danger); }
 .badge-admin { background: var(--accent-tint); color: var(--accent); }
 .badge-user { background: var(--primary-tint); color: var(--primary-dark); }
+.badge-new { background: var(--danger-tint); color: var(--danger); }
+.badge-in_progress { background: var(--warning-tint); color: var(--warning); }
+.badge-resolved { background: var(--success-tint); color: var(--success); }
+.badge-archived { background: var(--surface-2); color: var(--muted); }
+.inline-status-select {
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  font-size: 12px;
+  font-weight: 600;
+}
 
 /* Admin layout */
 .admin-main {

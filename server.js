@@ -33,6 +33,7 @@ function loadEnvFile(envPath) {
 loadEnvFile(path.join(__dirname, '.env'));
 
 const {
+  DEFAULT_CONTACT_INFO,
   getDbClient,
   initDatabase,
   hashPassword,
@@ -769,7 +770,7 @@ async function handleApi(req, res, pathname) {
     const ctx = await requireAdminApi(req, res);
     if (!ctx) return;
 
-    const [tRes, pRes, rxRes, kvRes, auditRes] = await Promise.all([
+    const [tRes, pRes, rxRes, kvRes, cRes, auditRes] = await Promise.all([
       db.execute({
         sql: `SELECT
                 COUNT(*) AS total_tenants,
@@ -789,6 +790,13 @@ async function handleApi(req, res, pathname) {
         args: []
       }),
       db.execute({
+        sql: `SELECT
+                COUNT(*) AS total_contacts,
+                SUM(CASE WHEN status IN ('new', 'in_progress') THEN 1 ELSE 0 END) AS open_contacts
+              FROM contact_messages`,
+        args: []
+      }),
+      db.execute({
         sql: `SELECT a.*, actor.email AS actor_email, target.email AS target_email
               FROM audit_logs a
               LEFT JOIN tenants actor ON actor.id = a.actor_tenant_id
@@ -800,6 +808,7 @@ async function handleApi(req, res, pathname) {
 
     const tRow = tRes.rows[0] || {};
     const kvRow = kvRes.rows[0] || {};
+    const cRow = cRes.rows[0] || {};
     return sendJson(res, 200, {
       stats: {
         totalTenants: Number(tRow.total_tenants || 0),
@@ -809,7 +818,9 @@ async function handleApi(req, res, pathname) {
         totalPatients: Number(pRes.rows[0]?.cnt || 0),
         totalPrescriptions: Number(rxRes.rows[0]?.cnt || 0),
         totalTemplates: Number(kvRow.templates_cnt || 0),
-        totalCustomItems: Number(kvRow.custom_items_cnt || 0)
+        totalCustomItems: Number(kvRow.custom_items_cnt || 0),
+        totalContacts: Number(cRow.total_contacts || 0),
+        openContacts: Number(cRow.open_contacts || 0)
       },
       auditLogs: auditRes.rows.map((r) => ({
         id: Number(r.id),
@@ -1073,6 +1084,115 @@ async function handleApi(req, res, pathname) {
     });
   }
 
+  if (pathname === '/api/admin/contacts' && method === 'GET') {
+    const ctx = await requireAdminApi(req, res);
+    if (!ctx) return;
+    const rowsRes = await db.execute({
+      sql: 'SELECT id, name, email, subject, message, status, admin_note, created_at, updated_at FROM contact_messages ORDER BY id DESC LIMIT 300',
+      args: []
+    });
+    return sendJson(res, 200, {
+      contacts: rowsRes.rows.map((r) => ({
+        id: Number(r.id),
+        name: r.name,
+        email: r.email,
+        subject: r.subject || '',
+        message: r.message,
+        status: r.status || 'new',
+        adminNote: r.admin_note || '',
+        createdAt: r.created_at,
+        updatedAt: r.updated_at || r.created_at
+      }))
+    });
+  }
+
+  const adminContactMatch = pathname.match(/^\/api\/admin\/contacts\/(\d+)$/);
+  if (adminContactMatch) {
+    const ctx = await requireAdminApi(req, res);
+    if (!ctx) return;
+    const contactId = Number(adminContactMatch[1]);
+    const existing = await db.execute({ sql: 'SELECT * FROM contact_messages WHERE id = ? LIMIT 1', args: [contactId] });
+    if (existing.rows.length === 0) {
+      return sendJson(res, 404, { error: 'Contact inquiry not found.' });
+    }
+    const row = existing.rows[0];
+
+    if (method === 'PATCH') {
+      const body = await readJsonBody(req);
+      const validStatuses = new Set(['new', 'in_progress', 'resolved', 'archived']);
+      const nextStatus = body.status !== undefined ? String(body.status).trim() : (row.status || 'new');
+      if (!validStatuses.has(nextStatus)) {
+        return sendJson(res, 400, { error: 'Invalid status. Allowed: new, in_progress, resolved, archived.' });
+      }
+      const nextNote = body.adminNote !== undefined ? String(body.adminNote) : (row.admin_note || '');
+      const now = new Date().toISOString();
+
+      await db.execute({
+        sql: 'UPDATE contact_messages SET status = ?, admin_note = ?, updated_at = ? WHERE id = ?',
+        args: [nextStatus, nextNote, now, contactId]
+      });
+      await writeAuditLog(db, ctx.user.id, null, 'admin.contact_updated', `Contact #${contactId} (${row.email}) marked ${nextStatus}`);
+
+      return sendJson(res, 200, {
+        contact: {
+          id: contactId,
+          name: row.name,
+          email: row.email,
+          subject: row.subject || '',
+          message: row.message,
+          status: nextStatus,
+          adminNote: nextNote,
+          createdAt: row.created_at,
+          updatedAt: now
+        }
+      });
+    }
+
+    if (method === 'DELETE') {
+      await db.execute({ sql: 'DELETE FROM contact_messages WHERE id = ?', args: [contactId] });
+      await writeAuditLog(db, ctx.user.id, null, 'admin.contact_deleted', `Deleted contact inquiry #${contactId} (${row.email})`);
+      return sendJson(res, 200, { ok: true });
+    }
+  }
+
+  if (pathname === '/api/admin/contact-info' && (method === 'GET' || method === 'PUT')) {
+    const ctx = await requireAdminApi(req, res);
+    if (!ctx) return;
+
+    if (method === 'GET') {
+      const r = await db.execute({ sql: "SELECT data FROM platform_settings WHERE key = 'contact_page' LIMIT 1", args: [] });
+      const info = r.rows.length ? { ...DEFAULT_CONTACT_INFO, ...JSON.parse(r.rows[0].data) } : { ...DEFAULT_CONTACT_INFO };
+      return sendJson(res, 200, { contactInfo: info });
+    }
+
+    const body = await readJsonBody(req);
+    const nextInfo = {
+      heading: String(body.heading || DEFAULT_CONTACT_INFO.heading).trim(),
+      subheading: String(body.subheading || DEFAULT_CONTACT_INFO.subheading).trim(),
+      intro: String(body.intro || DEFAULT_CONTACT_INFO.intro).trim(),
+      supportEmail: String(body.supportEmail || '').trim(),
+      supportPhone: String(body.supportPhone || '').trim(),
+      officeAddress: String(body.officeAddress || '').trim(),
+      supportHours: String(body.supportHours || '').trim(),
+      creatorName: String(body.creatorName || DEFAULT_CONTACT_INFO.creatorName).trim()
+    };
+    const now = new Date().toISOString();
+    await db.execute({
+      sql: `INSERT INTO platform_settings (key, data, updated_at)
+            VALUES ('contact_page', ?, ?)
+            ON CONFLICT(key) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at`,
+      args: [JSON.stringify(nextInfo), now]
+    });
+    await writeAuditLog(db, ctx.user.id, null, 'admin.contact_info_updated', 'Updated public Contact Us page information');
+    return sendJson(res, 200, { contactInfo: nextInfo });
+  }
+
+  if (pathname === '/api/public/contact-info' && method === 'GET') {
+    const r = await db.execute({ sql: "SELECT data FROM platform_settings WHERE key = 'contact_page' LIMIT 1", args: [] });
+    const info = r.rows.length ? { ...DEFAULT_CONTACT_INFO, ...JSON.parse(r.rows[0].data) } : { ...DEFAULT_CONTACT_INFO };
+    return sendJson(res, 200, { contactInfo: info });
+  }
+
   if (pathname === '/api/public/contact' && method === 'POST') {
     const body = await readJsonBody(req);
     const name = String(body.name || '').trim();
@@ -1085,12 +1205,14 @@ async function handleApi(req, res, pathname) {
     if (message.length < 5) return sendJson(res, 400, { error: 'Please enter a brief message.' });
 
     const now = new Date().toISOString();
-    await db.execute({
-      sql: 'INSERT INTO contact_messages (name, email, subject, message, created_at) VALUES (?, ?, ?, ?, ?)',
-      args: [name, email, subject, message, now]
+    const ins = await db.execute({
+      sql: `INSERT INTO contact_messages (name, email, subject, message, status, admin_note, created_at, updated_at)
+            VALUES (?, ?, ?, ?, 'new', '', ?, ?)`,
+      args: [name, email, subject, message, now, now]
     });
-    await writeAuditLog(db, null, null, 'public.contact_submitted', `Contact message from ${email}: ${subject || '(no subject)'}`);
-    return sendJson(res, 201, { ok: true, message: 'Thank you! Your message has been received.' });
+    const insertedId = ins.lastInsertRowid !== undefined ? Number(ins.lastInsertRowid) : null;
+    await writeAuditLog(db, null, null, 'public.contact_submitted', `Contact inquiry from ${email}: ${subject || '(no subject)'}`);
+    return sendJson(res, 201, { ok: true, id: insertedId, message: 'Thank you! Your message has been received.' });
   }
 
   return sendJson(res, 404, { error: 'API route not found' });

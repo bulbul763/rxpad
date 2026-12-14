@@ -5,6 +5,7 @@
 
 let currentUser = null;
 let allTenants = [];
+let allContacts = [];
 let inspectedTenantId = null;
 
 document.addEventListener('DOMContentLoaded', initAdmin);
@@ -64,9 +65,10 @@ function showBanner(msg, type = 'info') {
 }
 
 async function loadDashboard() {
-  const [overview, tenantsData] = await Promise.all([
+  const [overview, tenantsData, contactsData] = await Promise.all([
     api('/api/admin/overview'),
-    api('/api/admin/tenants')
+    api('/api/admin/tenants'),
+    api('/api/admin/contacts')
   ]);
 
   const s = overview.stats || {};
@@ -76,10 +78,24 @@ async function loadDashboard() {
   document.getElementById('stat-total-patients').textContent = s.totalPatients ?? 0;
   document.getElementById('stat-total-rx').textContent = s.totalPrescriptions ?? 0;
   document.getElementById('stat-total-templates').textContent = s.totalTemplates ?? 0;
+  document.getElementById('stat-open-contacts').textContent = s.openContacts ?? 0;
+
+  const contactTabBtn = document.getElementById('tab-btn-contacts');
+  if (contactTabBtn) {
+    contactTabBtn.textContent = s.openContacts > 0 ? `Contact Inquiries (${s.openContacts})` : 'Contact Inquiries';
+  }
 
   allTenants = tenantsData.tenants || [];
+  allContacts = contactsData.contacts || [];
   renderTenantsTable();
+  renderContactsTable();
   renderAuditTable(overview.auditLogs || []);
+}
+
+async function loadContacts() {
+  const data = await api('/api/admin/contacts');
+  allContacts = data.contacts || [];
+  renderContactsTable();
 }
 
 async function loadAuditLogs() {
@@ -94,7 +110,9 @@ function wireTabs() {
       btn.classList.add('active');
       const tab = btn.dataset.tab;
       document.getElementById('tab-tenants').classList.toggle('hidden', tab !== 'tenants');
+      document.getElementById('tab-contacts').classList.toggle('hidden', tab !== 'contacts');
       document.getElementById('tab-audit').classList.toggle('hidden', tab !== 'audit');
+      if (tab === 'contacts') loadContacts().catch((e) => showBanner(e.message, 'error'));
       if (tab === 'audit') loadAuditLogs().catch((e) => showBanner(e.message, 'error'));
     });
   });
@@ -104,6 +122,10 @@ function wireToolbar() {
   document.getElementById('tenant-search').addEventListener('input', renderTenantsTable);
   document.getElementById('tenant-filter').addEventListener('change', renderTenantsTable);
   document.getElementById('btn-open-create').addEventListener('click', () => openTenantModal(null));
+
+  document.getElementById('contact-search').addEventListener('input', renderContactsTable);
+  document.getElementById('contact-status-filter').addEventListener('change', renderContactsTable);
+  document.getElementById('btn-edit-contact-info').addEventListener('click', openContactInfoModal);
 }
 
 function renderTenantsTable() {
@@ -212,6 +234,209 @@ function wireModals() {
   document.getElementById('inspect-enter-btn').addEventListener('click', () => {
     if (inspectedTenantId) enterWorkspace(inspectedTenantId);
   });
+
+  const cModal = document.getElementById('contact-modal');
+  document.getElementById('contact-modal-close').addEventListener('click', () => cModal.classList.add('hidden'));
+  document.getElementById('contact-modal-cancel').addEventListener('click', () => cModal.classList.add('hidden'));
+  document.getElementById('contact-modal-form').addEventListener('submit', saveContactModalForm);
+
+  const ciModal = document.getElementById('contact-info-modal');
+  document.getElementById('contact-info-close').addEventListener('click', () => ciModal.classList.add('hidden'));
+  document.getElementById('contact-info-cancel').addEventListener('click', () => ciModal.classList.add('hidden'));
+  document.getElementById('contact-info-form').addEventListener('submit', saveContactInfoForm);
+}
+
+/* ---------------- Contact Inquiries & Dynamic Info ---------------- */
+
+const CONTACT_STATUS_LABELS = {
+  new: 'New',
+  in_progress: 'In Progress',
+  resolved: 'Resolved',
+  archived: 'Archived'
+};
+
+function renderContactsTable() {
+  const q = document.getElementById('contact-search').value.trim().toLowerCase();
+  const statusFilter = document.getElementById('contact-status-filter').value;
+
+  const filtered = allContacts.filter((c) => {
+    if (statusFilter !== 'all' && c.status !== statusFilter) return false;
+    if (!q) return true;
+    return (
+      (c.name || '').toLowerCase().includes(q) ||
+      (c.email || '').toLowerCase().includes(q) ||
+      (c.subject || '').toLowerCase().includes(q) ||
+      (c.message || '').toLowerCase().includes(q) ||
+      String(c.id).includes(q)
+    );
+  });
+
+  document.getElementById('contact-count-label').textContent = `${filtered.length} inquir${filtered.length === 1 ? 'y' : 'ies'}`;
+  const tbody = document.getElementById('contacts-tbody');
+
+  if (!filtered.length) {
+    tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:var(--muted);padding:24px;">No contact inquiries match your filter.</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = filtered.map((c) => {
+    const preview = (c.message || '').length > 90 ? `${c.message.slice(0, 90)}…` : (c.message || '');
+    return `
+      <tr data-contact-id="${c.id}">
+        <td><code>#${c.id}</code></td>
+        <td>
+          <strong>${esc(c.name)}</strong>
+          <div style="font-size:12px;color:var(--muted);">${esc(c.email)}</div>
+        </td>
+        <td style="max-width:300px;">
+          <strong>${esc(c.subject || '(No subject)')}</strong>
+          <div style="font-size:12px;color:var(--muted);">${esc(preview)}</div>
+        </td>
+        <td>
+          <span class="badge badge-${esc(c.status)}">${esc(CONTACT_STATUS_LABELS[c.status] || c.status)}</span>
+        </td>
+        <td style="max-width:180px;font-size:12px;color:var(--muted);">${esc(c.adminNote || '—')}</td>
+        <td style="font-size:12px;color:var(--muted);white-space:nowrap;">${esc(formatDate(c.createdAt))}</td>
+        <td>
+          <div class="row-actions">
+            <select class="inline-status-select act-contact-status" data-id="${c.id}" aria-label="Update inquiry status">
+              <option value="new" ${c.status === 'new' ? 'selected' : ''}>New</option>
+              <option value="in_progress" ${c.status === 'in_progress' ? 'selected' : ''}>In Progress</option>
+              <option value="resolved" ${c.status === 'resolved' ? 'selected' : ''}>Resolved</option>
+              <option value="archived" ${c.status === 'archived' ? 'selected' : ''}>Archived</option>
+            </select>
+            <button type="button" class="btn btn-sm act-contact-manage" data-id="${c.id}">View / Note</button>
+            <button type="button" class="btn btn-sm btn-danger act-contact-delete" data-id="${c.id}">Delete</button>
+          </div>
+        </td>
+      </tr>
+    `;
+  }).join('');
+
+  tbody.querySelectorAll('.act-contact-status').forEach((sel) => {
+    sel.addEventListener('change', () => updateContactStatusInline(Number(sel.dataset.id), sel.value));
+  });
+  tbody.querySelectorAll('.act-contact-manage').forEach((btn) => {
+    btn.addEventListener('click', () => openContactModal(Number(btn.dataset.id)));
+  });
+  tbody.querySelectorAll('.act-contact-delete').forEach((btn) => {
+    btn.addEventListener('click', () => deleteContactInquiry(Number(btn.dataset.id)));
+  });
+}
+
+async function updateContactStatusInline(id, status) {
+  try {
+    await api(`/api/admin/contacts/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status })
+    });
+    showBanner(`Inquiry #${id} marked as ${CONTACT_STATUS_LABELS[status] || status}.`, 'success');
+    await loadDashboard();
+  } catch (err) {
+    showBanner(err.message, 'error');
+    renderContactsTable();
+  }
+}
+
+function openContactModal(id) {
+  const c = allContacts.find((x) => x.id === id);
+  if (!c) return;
+  document.getElementById('contact-modal-title').textContent = `Inquiry #${c.id} — ${c.name}`;
+  document.getElementById('contact-modal-error').classList.add('hidden');
+  document.getElementById('cm-id').value = c.id;
+  document.getElementById('cm-meta').innerHTML = `
+    <div><strong>From:</strong> ${esc(c.name)} (&lt;${esc(c.email)}&gt;)</div>
+    <div><strong>Subject:</strong> ${esc(c.subject || '(No subject)')}</div>
+    <div style="font-size:12px;color:var(--muted);margin-top:4px;">Received: ${esc(formatDate(c.createdAt))} · Last Updated: ${esc(formatDate(c.updatedAt || c.createdAt))}</div>
+  `;
+  document.getElementById('cm-message').textContent = c.message || '';
+  document.getElementById('cm-status').value = c.status || 'new';
+  document.getElementById('cm-note').value = c.adminNote || '';
+  document.getElementById('contact-modal').classList.remove('hidden');
+}
+
+async function saveContactModalForm(e) {
+  e.preventDefault();
+  const errEl = document.getElementById('contact-modal-error');
+  errEl.classList.add('hidden');
+  const id = Number(document.getElementById('cm-id').value);
+  const status = document.getElementById('cm-status').value;
+  const adminNote = document.getElementById('cm-note').value.trim();
+
+  try {
+    await api(`/api/admin/contacts/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status, adminNote })
+    });
+    document.getElementById('contact-modal').classList.add('hidden');
+    showBanner(`Inquiry #${id} updated.`, 'success');
+    await loadDashboard();
+  } catch (err) {
+    errEl.textContent = err.message;
+    errEl.classList.remove('hidden');
+  }
+}
+
+async function deleteContactInquiry(id) {
+  const c = allContacts.find((x) => x.id === id);
+  if (!c) return;
+  if (!confirm(`Delete contact inquiry #${id} from "${c.name}" (${c.email})?`)) return;
+  try {
+    await api(`/api/admin/contacts/${id}`, { method: 'DELETE' });
+    showBanner(`Deleted inquiry #${id}.`, 'success');
+    await loadDashboard();
+  } catch (err) {
+    showBanner(err.message, 'error');
+  }
+}
+
+async function openContactInfoModal() {
+  const errEl = document.getElementById('contact-info-error');
+  errEl.classList.add('hidden');
+  try {
+    const data = await api('/api/admin/contact-info');
+    const info = data.contactInfo || {};
+    document.getElementById('ci-heading').value = info.heading || '';
+    document.getElementById('ci-subheading').value = info.subheading || '';
+    document.getElementById('ci-intro').value = info.intro || '';
+    document.getElementById('ci-email').value = info.supportEmail || '';
+    document.getElementById('ci-phone').value = info.supportPhone || '';
+    document.getElementById('ci-address').value = info.officeAddress || '';
+    document.getElementById('ci-hours').value = info.supportHours || '';
+    document.getElementById('ci-creator').value = info.creatorName || '';
+    document.getElementById('contact-info-modal').classList.remove('hidden');
+  } catch (err) {
+    showBanner(err.message, 'error');
+  }
+}
+
+async function saveContactInfoForm(e) {
+  e.preventDefault();
+  const errEl = document.getElementById('contact-info-error');
+  errEl.classList.add('hidden');
+  const payload = {
+    heading: document.getElementById('ci-heading').value.trim(),
+    subheading: document.getElementById('ci-subheading').value.trim(),
+    intro: document.getElementById('ci-intro').value.trim(),
+    supportEmail: document.getElementById('ci-email').value.trim(),
+    supportPhone: document.getElementById('ci-phone').value.trim(),
+    officeAddress: document.getElementById('ci-address').value.trim(),
+    supportHours: document.getElementById('ci-hours').value.trim(),
+    creatorName: document.getElementById('ci-creator').value.trim()
+  };
+
+  try {
+    await api('/api/admin/contact-info', {
+      method: 'PUT',
+      body: JSON.stringify(payload)
+    });
+    document.getElementById('contact-info-modal').classList.add('hidden');
+    showBanner('Public Contact Us page updated.', 'success');
+    await loadDashboard();
+  } catch (err) {
+    errEl.textContent = err.message;
+    errEl.classList.remove('hidden');
+  }
 }
 
 function openTenantModal(tenant) {

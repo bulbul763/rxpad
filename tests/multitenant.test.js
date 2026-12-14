@@ -359,4 +359,50 @@ test('Admin controls: list, inspect, impersonate, suspend, reset password, delet
 
   const listAfter = await req('/api/admin/tenants', { cookie: adminCookie });
   assert.equal(listAfter.json.tenants.some((t) => t.id === beta.id), false);
+
+  // Admin manages Contact Inquiries and dynamic Contact Us info
+  const contactsList = await req('/api/admin/contacts', { cookie: adminCookie });
+  assert.equal(contactsList.status, 200);
+  assert.ok(contactsList.json.contacts.length >= 1);
+  const firstInquiry = contactsList.json.contacts[0];
+  assert.equal(firstInquiry.status, 'new');
+
+  const patchInquiry = await req(`/api/admin/contacts/${firstInquiry.id}`, {
+    method: 'PATCH',
+    cookie: adminCookie,
+    body: { status: 'resolved', adminNote: 'Replied via email' }
+  });
+  assert.equal(patchInquiry.status, 200);
+  assert.equal(patchInquiry.json.contact.status, 'resolved');
+  assert.equal(patchInquiry.json.contact.adminNote, 'Replied via email');
+
+  const badStatus = await req(`/api/admin/contacts/${firstInquiry.id}`, {
+    method: 'PATCH',
+    cookie: adminCookie,
+    body: { status: 'bogus' }
+  });
+  assert.equal(badStatus.status, 400);
+
+  const updateInfo = await req('/api/admin/contact-info', {
+    method: 'PUT',
+    cookie: adminCookie,
+    body: {
+      heading: 'Contact Dr. Bulbul Ahmed',
+      subheading: 'Direct clinic support',
+      supportEmail: 'help@rxpad.local',
+      supportPhone: '+8801700000000'
+    }
+  });
+  assert.equal(updateInfo.status, 200);
+
+  const publicInfo = await req('/api/public/contact-info');
+  assert.equal(publicInfo.status, 200);
+  assert.equal(publicInfo.json.contactInfo.heading, 'Contact Dr. Bulbul Ahmed');
+  assert.equal(publicInfo.json.contactInfo.supportPhone, '+8801700000000');
+
+  const delInquiry = await req(`/api/admin/contacts/${firstInquiry.id}`, {
+    method: 'DELETE',
+    cookie: adminCookie
+  });
+  assert.equal(delInquiry.status, 200);
 });

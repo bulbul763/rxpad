@@ -44,10 +44,12 @@
       <div class="stat-card"><div class="stat-label">Total Patients</div><div class="stat-value" id="stat-total-patients">—</div></div>
       <div class="stat-card"><div class="stat-label">Total Prescriptions</div><div class="stat-value" id="stat-total-rx">—</div></div>
       <div class="stat-card"><div class="stat-label">Rx Templates</div><div class="stat-value" id="stat-total-templates">—</div></div>
+      <div class="stat-card"><div class="stat-label">Open Inquiries</div><div class="stat-value" id="stat-open-contacts">—</div></div>
     </section>
 
     <div class="tab-bar">
       <button type="button" class="tab-btn active" data-tab="tenants">Tenants &amp; Users</button>
+      <button type="button" class="tab-btn" data-tab="contacts" id="tab-btn-contacts">Contact Inquiries</button>
       <button type="button" class="tab-btn" data-tab="audit">Platform Audit Logs</button>
     </div>
 
@@ -82,6 +84,43 @@
             </tr>
           </thead>
           <tbody id="tenants-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- CONTACT INQUIRIES TAB -->
+    <section class="panel-card hidden" id="tab-contacts">
+      <div class="toolbar">
+        <div class="toolbar-left">
+          <input type="text" id="contact-search" placeholder="Search by sender name, email, subject, or message…" />
+          <select id="contact-status-filter">
+            <option value="all">All Statuses</option>
+            <option value="new">New</option>
+            <option value="in_progress">In Progress</option>
+            <option value="resolved">Resolved</option>
+            <option value="archived">Archived</option>
+          </select>
+        </div>
+        <div class="nav-actions">
+          <span id="contact-count-label" class="badge badge-user">0 inquiries</span>
+          <button type="button" id="btn-edit-contact-info" class="btn btn-sm">Edit Public Contact Info</button>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Sender</th>
+              <th>Subject &amp; Message</th>
+              <th>Status</th>
+              <th>Admin Note</th>
+              <th>Received</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="contacts-tbody"></tbody>
         </table>
       </div>
     </section>
@@ -210,6 +249,97 @@
         <button type="button" class="btn btn-primary" id="inspect-enter-btn">Enter Tenant Workspace</button>
         <button type="button" class="btn" id="inspect-close-2">Close</button>
       </div>
+    </div>
+  </div>
+
+  <!-- MANAGE CONTACT INQUIRY MODAL -->
+  <div id="contact-modal" class="modal-backdrop hidden">
+    <div class="modal-box modal-wide">
+      <div class="modal-header">
+        <h2 id="contact-modal-title">Contact Inquiry</h2>
+        <button type="button" class="btn btn-sm" id="contact-modal-close">✕</button>
+      </div>
+      <div id="contact-modal-error" class="alert alert-error hidden"></div>
+      <form id="contact-modal-form" class="form-grid">
+        <input type="hidden" id="cm-id" />
+        <div id="cm-meta" style="padding:12px;background:var(--surface-2);border-radius:8px;font-size:13px;"></div>
+        <div class="field">
+          <label>Message</label>
+          <div id="cm-message" style="padding:12px;background:var(--bg);border:1px solid var(--border);border-radius:8px;white-space:pre-wrap;"></div>
+        </div>
+        <div class="form-row-2">
+          <div class="field">
+            <label for="cm-status">Status</label>
+            <select id="cm-status">
+              <option value="new">New</option>
+              <option value="in_progress">In Progress</option>
+              <option value="resolved">Resolved</option>
+              <option value="archived">Archived</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="cm-note">Admin Note</label>
+            <input type="text" id="cm-note" placeholder="Internal follow-up note…" />
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn" id="contact-modal-cancel">Close</button>
+          <button type="submit" class="btn btn-primary">Save Status &amp; Note</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- EDIT PUBLIC CONTACT INFO MODAL -->
+  <div id="contact-info-modal" class="modal-backdrop hidden">
+    <div class="modal-box modal-wide">
+      <div class="modal-header">
+        <h2>Edit Public Contact Us Page</h2>
+        <button type="button" class="btn btn-sm" id="contact-info-close">✕</button>
+      </div>
+      <div id="contact-info-error" class="alert alert-error hidden"></div>
+      <form id="contact-info-form" class="form-grid">
+        <div class="field">
+          <label for="ci-heading">Page Heading</label>
+          <input type="text" id="ci-heading" required />
+        </div>
+        <div class="field">
+          <label for="ci-subheading">Page Subheading</label>
+          <input type="text" id="ci-subheading" />
+        </div>
+        <div class="field">
+          <label for="ci-intro">Intro Text</label>
+          <textarea id="ci-intro" rows="2"></textarea>
+        </div>
+        <div class="form-row-2">
+          <div class="field">
+            <label for="ci-email">Support Email</label>
+            <input type="email" id="ci-email" />
+          </div>
+          <div class="field">
+            <label for="ci-phone">Support Phone</label>
+            <input type="text" id="ci-phone" />
+          </div>
+        </div>
+        <div class="form-row-2">
+          <div class="field">
+            <label for="ci-address">Office / Location</label>
+            <input type="text" id="ci-address" />
+          </div>
+          <div class="field">
+            <label for="ci-hours">Support Hours</label>
+            <input type="text" id="ci-hours" />
+          </div>
+        </div>
+        <div class="field">
+          <label for="ci-creator">Creator / Contact Person</label>
+          <input type="text" id="ci-creator" />
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn" id="contact-info-cancel">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save Contact Page</button>
+        </div>
+      </form>
     </div>
   </div>
 
