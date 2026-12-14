@@ -121,6 +121,26 @@ function sendFile(res, filePath, extraHeaders = {}) {
 }
 
 function readJsonBody(req) {
+  if (req.body !== undefined && req.body !== null) {
+    if (typeof req.body === 'object' && !Buffer.isBuffer(req.body)) {
+      return Promise.resolve(req.body);
+    }
+    if (typeof req.body === 'string') {
+      try {
+        return Promise.resolve(req.body ? JSON.parse(req.body) : {});
+      } catch {
+        return Promise.reject(Object.assign(new Error('Invalid JSON payload'), { statusCode: 400 }));
+      }
+    }
+    if (Buffer.isBuffer(req.body)) {
+      try {
+        const raw = req.body.toString('utf8');
+        return Promise.resolve(raw ? JSON.parse(raw) : {});
+      } catch {
+        return Promise.reject(Object.assign(new Error('Invalid JSON payload'), { statusCode: 400 }));
+      }
+    }
+  }
   return new Promise((resolve, reject) => {
     let total = 0;
     const chunks = [];
@@ -297,7 +317,7 @@ async function requireAuthApi(req, res) {
     return null;
   }
   if (ctx.suspended) {
-    clearSessionCookie(res);
+    clearSessionCookie(res, req);
     sendJson(res, 403, { error: 'Your tenant account has been suspended by an administrator.' });
     return null;
   }
@@ -366,7 +386,7 @@ async function handleApi(req, res, pathname) {
     await writeAuditLog(db, tenantId, tenantId, 'tenant.registered', `New tenant registered: ${email}`);
 
     const token = await createSession(tenantId, req);
-    setSessionCookie(res, token);
+    setSessionCookie(res, token, req);
 
     const createdRes = await db.execute({ sql: 'SELECT * FROM tenants WHERE id = ?', args: [tenantId] });
     return sendJson(res, 201, {
@@ -406,7 +426,7 @@ async function handleApi(req, res, pathname) {
     await writeAuditLog(db, tenant.id, tenant.id, 'tenant.login', `Signed in: ${tenant.email}`);
 
     const token = await createSession(tenant.id, req);
-    setSessionCookie(res, token);
+    setSessionCookie(res, token, req);
 
     const user = sanitizeTenantRow({ ...tenant, last_login_at: now });
     return sendJson(res, 200, {
@@ -423,7 +443,7 @@ async function handleApi(req, res, pathname) {
         await writeAuditLog(db, ctx.user.id, ctx.user.id, 'tenant.logout', `Signed out: ${ctx.user.email}`);
       }
     }
-    clearSessionCookie(res);
+    clearSessionCookie(res, req);
     return sendJson(res, 200, { ok: true });
   }
 
@@ -431,7 +451,7 @@ async function handleApi(req, res, pathname) {
     const ctx = await getSessionContext(req);
     if (!ctx) return sendJson(res, 200, { authenticated: false });
     if (ctx.suspended) {
-      clearSessionCookie(res);
+      clearSessionCookie(res, req);
       return sendJson(res, 200, { authenticated: false, suspended: true });
     }
     return sendJson(res, 200, {
@@ -1066,6 +1086,7 @@ function isRxPadWorkspaceRoute(pathname) {
 }
 
 async function handleRequest(req, res) {
+  await initDatabase();
   const urlObj = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   const pathname = urlObj.pathname.length > 1 ? urlObj.pathname.replace(/\/+$/, '') : urlObj.pathname;
 
@@ -1075,12 +1096,12 @@ async function handleRequest(req, res) {
 
   // Public prescription share page (no auth required)
   if (/^\/share\/[a-zA-Z0-9_-]+$/.test(pathname)) {
-    return sendFile(res, path.join(ROOT_DIR, 'share.html'), { 'Cache-Control': 'no-store' });
+    return sendFile(res, path.join(ROOT_DIR, 'views', 'share.html'), { 'Cache-Control': 'no-store' });
   }
 
   // Page routes
   if (pathname === '/' || pathname === '/home' || pathname === '/home.html') {
-    return sendFile(res, path.join(ROOT_DIR, 'home.html'), { 'Cache-Control': 'no-store' });
+    return sendFile(res, path.join(ROOT_DIR, 'views', 'home.html'), { 'Cache-Control': 'no-store' });
   }
 
   if (pathname === '/login' || pathname === '/login.html') {
@@ -1090,7 +1111,7 @@ async function handleRequest(req, res) {
       if (next && next.startsWith('/')) return redirect(res, next);
       return redirect(res, ctx.user.role === 'admin' ? '/admin' : '/rx');
     }
-    return sendFile(res, path.join(ROOT_DIR, 'login.html'), { 'Cache-Control': 'no-store' });
+    return sendFile(res, path.join(ROOT_DIR, 'views', 'login.html'), { 'Cache-Control': 'no-store' });
   }
 
   if (pathname === '/register' || pathname === '/register.html') {
@@ -1098,7 +1119,7 @@ async function handleRequest(req, res) {
     if (ctx && !ctx.suspended) {
       return redirect(res, '/rx');
     }
-    return sendFile(res, path.join(ROOT_DIR, 'register.html'), { 'Cache-Control': 'no-store' });
+    return sendFile(res, path.join(ROOT_DIR, 'views', 'register.html'), { 'Cache-Control': 'no-store' });
   }
 
   if (pathname === '/app' || pathname === '/index.html') {
@@ -1108,22 +1129,22 @@ async function handleRequest(req, res) {
   if (isRxPadWorkspaceRoute(pathname)) {
     const ctx = await getSessionContext(req);
     if (!ctx || ctx.suspended) {
-      if (ctx?.suspended) clearSessionCookie(res);
+      if (ctx?.suspended) clearSessionCookie(res, req);
       return redirect(res, `/login?next=${encodeURIComponent(pathname)}`);
     }
-    return sendFile(res, path.join(ROOT_DIR, 'index.html'), { 'Cache-Control': 'no-store' });
+    return sendFile(res, path.join(ROOT_DIR, 'views', 'app.html'), { 'Cache-Control': 'no-store' });
   }
 
   if (pathname === '/admin' || pathname === '/admin.html') {
     const ctx = await getSessionContext(req);
     if (!ctx || ctx.suspended) {
-      if (ctx?.suspended) clearSessionCookie(res);
+      if (ctx?.suspended) clearSessionCookie(res, req);
       return redirect(res, `/login?next=${encodeURIComponent('/admin')}`);
     }
     if (ctx.user.role !== 'admin') {
       return redirect(res, '/rx');
     }
-    return sendFile(res, path.join(ROOT_DIR, 'admin.html'), { 'Cache-Control': 'no-store' });
+    return sendFile(res, path.join(ROOT_DIR, 'views', 'admin.html'), { 'Cache-Control': 'no-store' });
   }
 
   // Static allowlist: only css/, js/, assets/

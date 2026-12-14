@@ -252,6 +252,9 @@ test('Multi-tenant registration, strict isolation, and independent sequences', a
 
   const invalidPublic = await req('/api/public/share/nonexistenttoken123');
   assert.equal(invalidPublic.status, 404);
+
+  const viewsBlocked = await req('/views/app.html');
+  assert.equal(viewsBlocked.status, 404);
 });
 
 test('Admin controls: list, inspect, impersonate, suspend, reset password, delete', async () => {

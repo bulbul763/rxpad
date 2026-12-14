@@ -41,6 +41,10 @@ function createSlug(base) {
 
 function getDatabaseConfig() {
   const rawUrl = (process.env.TURSO_DATABASE_URL || process.env.DATABASE_URL || '').trim();
+  const isVercel = Boolean(process.env.VERCEL || process.env.VERCEL_ENV);
+  if (isVercel && (!rawUrl || rawUrl.startsWith('file:'))) {
+    throw new Error('Turso database is required on Vercel. Set TURSO_DATABASE_URL and TURSO_AUTH_TOKEN in Vercel Project Environment Variables.');
+  }
   const dbUrl = rawUrl || `file:${DEFAULT_DB_PATH.replace(/\\/g, '/')}`;
   const authToken = (process.env.TURSO_AUTH_TOKEN || process.env.DATABASE_AUTH_TOKEN || '').trim() || undefined;
   const isLocalFile = dbUrl.startsWith('file:');

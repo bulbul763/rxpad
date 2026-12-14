@@ -71,6 +71,15 @@ BASE_URL=http://localhost:3000
    ```
 4. Start the server (`npm start` or `npm run dev`). Schema tables and the default Admin account are initialized automatically if empty.
 
+### Deploying to Vercel
+
+1. Set the following **Environment Variables** in your Vercel Project Settings:
+   - `TURSO_DATABASE_URL` = `libsql://your-db-name-your-org.turso.io`
+   - `TURSO_AUTH_TOKEN` = `your-turso-auth-token`
+   - `BASE_URL` = `https://your-app.vercel.app`
+   - *(Optional)* `ADMIN_EMAIL` and `ADMIN_PASSWORD`
+2. Deploy (`vercel.json` + `api/index.js` route all pages and `/api/*` through the serverless handler while serving `css/`, `js/`, and `assets/` from Vercel's CDN).
+
 ### Running the Server
 
 ```bash
