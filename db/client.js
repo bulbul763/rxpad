@@ -1,0 +1,254 @@
+/**
+ * db/client.js
+ * SQLite database initialization and schema management using @libsql/client.
+ * Each user account represents an isolated tenant (with role = 'user' or 'admin').
+ */
+
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const { createClient } = require('@libsql/client');
+
+const DATA_DIR = path.join(__dirname, '..', 'data');
+const DEFAULT_DB_PATH = path.join(DATA_DIR, 'rxpad.db');
+
+let _client = null;
+let _initPromise = null;
+
+function hashPassword(password) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(String(password), salt, 64).toString('hex');
+  return `${salt}:${derived}`;
+}
+
+function verifyPassword(password, storedHash) {
+  if (!storedHash || !storedHash.includes(':')) return false;
+  const [salt, keyHex] = storedHash.split(':');
+  const keyBuf = Buffer.from(keyHex, 'hex');
+  const derived = crypto.scryptSync(String(password), salt, 64);
+  if (keyBuf.length !== derived.length) return false;
+  return crypto.timingSafeEqual(keyBuf, derived);
+}
+
+function createSlug(base) {
+  const clean = String(base || 'clinic')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 32) || 'tenant';
+  return `${clean}-${crypto.randomBytes(3).toString('hex')}`;
+}
+
+function getDbClient() {
+  if (_client) return _client;
+
+  const dbUrl = process.env.DATABASE_URL || `file:${DEFAULT_DB_PATH.replace(/\\/g, '/')}`;
+  if (dbUrl.startsWith('file:')) {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+  }
+
+  _client = createClient({
+    url: dbUrl,
+    authToken: process.env.DATABASE_AUTH_TOKEN || undefined
+  });
+
+  return _client;
+}
+
+async function initDatabase() {
+  if (_initPromise) return _initPromise;
+  _initPromise = (async () => {
+    const db = getDbClient();
+    const isLocalFile = !process.env.DATABASE_URL || process.env.DATABASE_URL.startsWith('file:');
+
+    if (isLocalFile) {
+      await db.execute('PRAGMA journal_mode = WAL');
+    }
+    await db.execute('PRAGMA foreign_keys = ON');
+
+    await db.executeMultiple(`
+      CREATE TABLE IF NOT EXISTS tenants (
+        id TEXT PRIMARY KEY,
+        slug TEXT UNIQUE NOT NULL,
+        email TEXT UNIQUE NOT NULL,
+        full_name TEXT NOT NULL,
+        clinic_name TEXT NOT NULL DEFAULT '',
+        phone TEXT NOT NULL DEFAULT '',
+        reg_number TEXT NOT NULL DEFAULT '',
+        password_hash TEXT NOT NULL,
+        role TEXT NOT NULL DEFAULT 'user' CHECK(role IN ('user', 'admin')),
+        status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active', 'suspended')),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        last_login_at TEXT
+      );
+
+      CREATE TABLE IF NOT EXISTS sessions (
+        id TEXT PRIMARY KEY,
+        tenant_id TEXT NOT NULL,
+        acting_as_tenant_id TEXT,
+        expires_at TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        ip TEXT DEFAULT '',
+        user_agent TEXT DEFAULT '',
+        FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE,
+        FOREIGN KEY (acting_as_tenant_id) REFERENCES tenants(id) ON DELETE SET NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS patients (
+        tenant_id TEXT NOT NULL,
+        id TEXT NOT NULL,
+        name TEXT NOT NULL DEFAULT '',
+        phone TEXT NOT NULL DEFAULT '',
+        data TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (tenant_id, id),
+        FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_patients_tenant_name ON patients(tenant_id, name);
+      CREATE INDEX IF NOT EXISTS idx_patients_tenant_phone ON patients(tenant_id, phone);
+
+      CREATE TABLE IF NOT EXISTS prescriptions (
+        tenant_id TEXT NOT NULL,
+        id TEXT NOT NULL,
+        patient_id TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        data TEXT NOT NULL,
+        PRIMARY KEY (tenant_id, id),
+        FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_prescriptions_tenant_patient ON prescriptions(tenant_id, patient_id);
+      CREATE INDEX IF NOT EXISTS idx_prescriptions_tenant_created ON prescriptions(tenant_id, created_at);
+
+      CREATE TABLE IF NOT EXISTS tenant_kv (
+        tenant_id TEXT NOT NULL,
+        store TEXT NOT NULL,
+        item_key TEXT NOT NULL,
+        data TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (tenant_id, store, item_key),
+        FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_tenant_kv_store ON tenant_kv(tenant_id, store);
+
+      CREATE TABLE IF NOT EXISTS daily_sequences (
+        tenant_id TEXT NOT NULL,
+        seq_key TEXT NOT NULL,
+        last_val INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (tenant_id, seq_key),
+        FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+      );
+
+      CREATE TABLE IF NOT EXISTS audit_logs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        actor_tenant_id TEXT,
+        target_tenant_id TEXT,
+        action TEXT NOT NULL,
+        details TEXT DEFAULT '',
+        created_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_logs(created_at DESC);
+    `);
+
+    await seedAdminIfMissing(db);
+    return db;
+  })();
+
+  return _initPromise;
+}
+
+async function seedAdminIfMissing(db) {
+  const existingAdmin = await db.execute({
+    sql: "SELECT id, email FROM tenants WHERE role = 'admin' LIMIT 1",
+    args: []
+  });
+  if (existingAdmin.rows.length > 0) return;
+
+  const adminEmail = (process.env.ADMIN_EMAIL || 'admin@rxpad.local').trim().toLowerCase();
+  const adminPassword = process.env.ADMIN_PASSWORD || 'Admin@12345';
+  const now = new Date().toISOString();
+  const adminId = `tn_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
+
+  await db.execute({
+    sql: `INSERT INTO tenants (id, slug, email, full_name, clinic_name, phone, reg_number, password_hash, role, status, created_at, updated_at)
+          VALUES (?, ?, ?, ?, ?, '', '', ?, 'admin', 'active', ?, ?)`,
+    args: [
+      adminId,
+      'platform-admin',
+      adminEmail,
+      'Platform Administrator',
+      'RxPad Central Administration',
+      hashPassword(adminPassword),
+      now,
+      now
+    ]
+  });
+
+  await seedTenantDefaults(db, adminId, {
+    name: 'Platform Administrator',
+    clinicName: 'RxPad Central Administration',
+    email: adminEmail
+  });
+
+  await writeAuditLog(db, adminId, adminId, 'admin.seeded', `Default admin account created (${adminEmail})`);
+  console.log(`[RxPad] Seeded default Admin account -> Email: ${adminEmail} | Password: ${adminPassword}`);
+}
+
+async function seedTenantDefaults(db, tenantId, profile = {}) {
+  const now = new Date().toISOString();
+  const initialSettings = {
+    key: 'app',
+    value: {
+      doctorProfile: {
+        name: profile.name || '',
+        qualifications: '',
+        specialization: '',
+        regNumber: profile.regNumber || '',
+        clinicName: profile.clinicName || '',
+        clinicAddress: '',
+        phone: profile.phone || '',
+        email: profile.email || '',
+        website: '',
+        availability: '',
+        logo: '',
+        signature: '',
+        showLogo: true,
+        showSignature: true
+      }
+    }
+  };
+
+  await db.execute({
+    sql: `INSERT OR IGNORE INTO tenant_kv (tenant_id, store, item_key, data, updated_at)
+          VALUES (?, 'settings', 'app', ?, ?)`,
+    args: [tenantId, JSON.stringify(initialSettings), now]
+  });
+}
+
+async function writeAuditLog(db, actorTenantId, targetTenantId, action, details = '') {
+  try {
+    await db.execute({
+      sql: `INSERT INTO audit_logs (actor_tenant_id, target_tenant_id, action, details, created_at)
+            VALUES (?, ?, ?, ?, ?)`,
+      args: [actorTenantId || null, targetTenantId || null, action, String(details || ''), new Date().toISOString()]
+    });
+  } catch (err) {
+    console.error('[RxPad] Failed to write audit log:', err.message);
+  }
+}
+
+module.exports = {
+  getDbClient,
+  initDatabase,
+  hashPassword,
+  verifyPassword,
+  createSlug,
+  seedTenantDefaults,
+  writeAuditLog
+};

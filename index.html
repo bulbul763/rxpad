@@ -1,0 +1,590 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>RxPad — Prescription Writer</title>
+<link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+
+<!-- ============ TOP BAR ============ -->
+<header id="topbar">
+  <div class="topbar-left">
+    <span class="app-logo">Rx<span class="app-logo-accent">Pad</span></span>
+    <span id="topbar-doctor-name" class="topbar-doctor"></span>
+  </div>
+  <div class="topbar-center">
+    <span id="clock-date"></span>
+    <span id="clock-time"></span>
+    <span id="topbar-patient-id" class="topbar-id">Patient: (new)</span>
+    <span id="topbar-rx-id" class="topbar-id">Rx: (unsaved)</span>
+    <span id="save-status" class="save-status"></span>
+  </div>
+  <div class="topbar-right">
+    <button id="btn-new" class="btn btn-primary" title="Ctrl+N" tabindex="-1">+ New Prescription</button>
+    <button id="btn-save" class="btn" title="Ctrl+S" tabindex="-1">Save</button>
+    <button id="btn-print" class="btn" title="Ctrl+P" tabindex="-1">🖨 Print</button>
+    <button id="btn-share" class="btn" tabindex="-1">Share</button>
+    <button id="btn-patient-history" class="btn btn-icon" title="Patient history" tabindex="-1">History</button>
+    <button id="btn-history" class="btn btn-icon" title="All prescriptions" tabindex="-1">All Rx</button>
+    <button id="btn-theme" class="btn btn-icon" title="Toggle dark mode" tabindex="-1">◐</button>
+    <button id="btn-settings" class="btn btn-icon" title="Settings" tabindex="-1">⚙</button>
+  </div>
+</header>
+
+<!-- ============ MAIN VIEW ============ -->
+<main id="view-main">
+
+  <!-- Patient bar -->
+  <section id="patient-bar">
+    <div id="patient-search-wrap" class="patient-search-wrap">
+      <input type="text" id="patient-search" placeholder="🔍 Search existing patient by name, ID, or phone…" />
+      <div id="patient-search-results" class="dropdown hidden"></div>
+    </div>
+    <div class="patient-fields-row">
+      <label class="pfield"><span>Name*</span><input type="text" id="patient-name" placeholder="Patient full name" /></label>
+      <label class="pfield pfield-sm"><span>Age</span>
+        <div class="unit-input">
+          <input type="text" id="patient-age" placeholder="45" />
+          <select id="patient-age-unit" class="unit-select"><option value="years">years</option><option value="months">months</option><option value="days">days</option></select>
+        </div>
+      </label>
+      <label class="pfield pfield-sm"><span>Sex</span>
+        <select id="patient-sex"><option value=""></option><option>Male</option><option>Female</option><option>Other</option></select>
+      </label>
+      <label class="pfield"><span>Mobile</span><input type="text" id="patient-phone" placeholder="Mobile number" /></label>
+      <button id="toggle-more-patient-info" class="btn btn-text">+ Additional info</button>
+    </div>
+    <div id="patient-more-info" class="patient-more-info hidden">
+      <label class="pfield"><span>Address</span><input type="text" id="patient-address" /></label>
+      <label class="pfield pfield-sm"><span>Weight</span>
+        <div class="unit-input">
+          <input type="text" id="patient-weight" placeholder="68" />
+          <select id="patient-weight-unit" class="unit-select"><option value="kg">kg</option><option value="lb">lb</option></select>
+        </div>
+      </label>
+      <label class="pfield pfield-sm"><span>Height</span><div class="unit-input"><input type="text" id="patient-height" placeholder="170" /><span class="unit-suffix">cm</span></div></label>
+      <label class="pfield pfield-sm"><span>BP</span>
+        <div class="unit-input bp-input">
+          <input type="text" id="patient-bp-sys" placeholder="120" class="bp-num" />
+          <span>/</span>
+          <input type="text" id="patient-bp-dia" placeholder="80" class="bp-num" />
+          <span class="unit-suffix">mmHg</span>
+        </div>
+      </label>
+      <label class="pfield pfield-sm"><span>Pulse</span><div class="unit-input"><input type="text" id="patient-pulse" placeholder="78" /><span class="unit-suffix">bpm</span></div></label>
+      <label class="pfield pfield-sm"><span>SpO2</span><div class="unit-input"><input type="text" id="patient-spo2" placeholder="98" /><span class="unit-suffix">%</span></div></label>
+      <label class="pfield pfield-sm"><span>Temp</span><div class="unit-input"><input type="text" id="patient-temperature" placeholder="98.6" /><span class="unit-suffix">°F</span></div></label>
+    </div>
+  </section>
+
+  <!-- Two-column clinical workspace -->
+  <section id="workspace">
+
+    <!-- LEFT COLUMN -->
+    <div class="col col-left">
+
+      <div class="panel">
+        <h3 class="panel-title">C/C — Chief Complaints</h3>
+        <div class="cc-input-row">
+          <div class="cc-input-wrap">
+            <input type="text" id="cc-input" placeholder="Type a complaint…" />
+            <div id="cc-suggestions" class="dropdown hidden"></div>
+          </div>
+          <input type="text" id="cc-duration" placeholder="Duration" class="cc-duration" />
+          <select id="cc-unit" class="cc-unit">
+            <option>days</option><option>weeks</option><option>months</option><option>years</option><option>hours</option>
+          </select>
+          <button id="cc-add-btn" class="btn btn-small">+ Add</button>
+        </div>
+        <div id="cc-quick" class="quick-picks" aria-label="Common symptoms"></div>
+        <div id="cc-list" class="chip-list"></div>
+      </div>
+
+      <div class="panel">
+        <h3 class="panel-title" id="prevhx-toggle">▾ Previous History</h3>
+        <div id="prevhx-body">
+          <div id="prevhx-toggles" class="oe-toggles">
+            <label class="oe-toggle"><input type="checkbox" data-ph-toggle="drug" /> Drug History</label>
+            <label class="oe-toggle"><input type="checkbox" data-ph-toggle="disease" /> Disease History</label>
+            <label class="oe-toggle"><input type="checkbox" data-ph-toggle="family" /> Family History</label>
+            <label class="oe-toggle"><input type="checkbox" data-ph-toggle="allergy" /> Allergy History</label>
+            <label class="oe-toggle hidden" id="obgyn-toggle-label"><input type="checkbox" data-ph-toggle="obGyn" /> Obstetric &amp; Gynaecological History</label>
+            <label class="oe-toggle"><input type="checkbox" data-ph-toggle="other" /> Other History</label>
+          </div>
+          <div id="prevhx-panels" class="oe-panels">
+            <div class="subsection oe-panel hidden" data-ph-panel="drug">
+              <h4>Drug History</h4>
+              <label class="checkbox-row"><input type="checkbox" id="ph-no-drug-history" /> No significant drug history</label>
+              <div class="med-input-wrap">
+                <input type="text" id="ph-drug-input" placeholder="Search or type current/previous medication…" />
+                <div id="ph-drug-suggestions" class="dropdown hidden"></div>
+              </div>
+              <div id="ph-drug-list" class="chip-list"></div>
+            </div>
+            <div class="subsection oe-panel hidden" data-ph-panel="disease">
+              <h4>Disease History</h4>
+              <div id="ph-disease-checklist" class="checklist-grid"></div>
+              <div class="inline-add-row">
+                <input type="text" id="ph-disease-other" placeholder="Other disease…" />
+                <button id="ph-disease-other-add" class="btn btn-small">+ Add</button>
+              </div>
+            </div>
+            <div class="subsection oe-panel hidden" data-ph-panel="family">
+              <h4>Family History</h4>
+              <div id="ph-family-checklist" class="checklist-grid"></div>
+              <textarea id="ph-family-details" rows="2" placeholder="Family history details…"></textarea>
+            </div>
+            <div class="subsection oe-panel hidden" data-ph-panel="allergy">
+              <h4>Allergy History</h4>
+              <div id="ph-allergy-checklist" class="checklist-grid"></div>
+              <div class="inline-add-row">
+                <input type="text" id="ph-allergy-other" placeholder="Other allergy…" />
+                <button id="ph-allergy-other-add" class="btn btn-small">+ Add</button>
+              </div>
+            </div>
+            <div class="subsection oe-panel hidden" data-ph-panel="other">
+              <h4>Other History</h4>
+              <textarea id="ph-other-history" rows="2" placeholder="Any other relevant history…"></textarea>
+            </div>
+            <div class="subsection oe-panel hidden" id="obgyn-subsection" data-ph-panel="obGyn">
+              <h4>Obstetric &amp; Gynaecological History</h4>
+
+              <div class="obgyn-row">
+                <label class="pfield pfield-sm" id="lmp-field-wrap"><span id="lmp-label">LMP</span><input type="date" id="ph-lmp" /></label>
+                <label class="pfield pfield-sm"><span>Gravida (G)</span><input type="text" id="ph-gravida" placeholder="G" /></label>
+                <label class="pfield pfield-sm"><span>Para (P)</span><input type="text" id="ph-para" placeholder="P" /></label>
+                <label class="pfield pfield-sm"><span>Abortions (A)</span><input type="text" id="ph-abortions" placeholder="A" /></label>
+                <label class="pfield pfield-sm"><span>Living (L)</span><input type="text" id="ph-living" placeholder="L" /></label>
+              </div>
+
+              <div id="pregnancy-status-box" class="pregnancy-status-box hidden">
+                <div class="field-label">Pregnancy Status</div>
+                <label class="checkbox-row"><input type="radio" name="ph-pregnancy-status" value="Pregnant" /> Pregnant</label>
+                <label class="checkbox-row"><input type="radio" name="ph-pregnancy-status" value="Not pregnant" /> Not pregnant</label>
+                <label class="checkbox-row"><input type="radio" name="ph-pregnancy-status" value="Unknown" /> Unknown / Not tested</label>
+              </div>
+
+              <div class="obgyn-row">
+                <label class="pfield pfield-sm"><span>Menstrual Cycle</span>
+                  <select id="ph-menstrual-cycle"><option value=""></option><option>Regular</option><option>Irregular</option></select>
+                </label>
+                <label class="pfield pfield-sm"><span>Cycle Duration</span><input type="text" id="ph-cycle-duration" placeholder="e.g. 5/28" /></label>
+                <label class="pfield pfield-sm"><span>Flow</span>
+                  <select id="ph-flow"><option value=""></option><option>Normal</option><option>Heavy</option><option>Scanty</option></select>
+                </label>
+                <label class="pfield pfield-sm"><span>Dysmenorrhea</span>
+                  <select id="ph-dysmenorrhea"><option value=""></option><option>Absent</option><option>Present</option></select>
+                </label>
+                <label class="pfield pfield-sm"><span>Menopause</span>
+                  <select id="ph-menopause"><option value=""></option><option>Not menopausal</option><option>Perimenopausal</option><option>Menopausal</option></select>
+                </label>
+              </div>
+
+              <label class="sfield"><span>Previous obstetric history</span><textarea id="ph-obstetric-other" rows="2" placeholder="Any other obstetric details…"></textarea></label>
+
+              <div class="field-label">Gynaecological History</div>
+              <div id="ph-gynae-checklist" class="checklist-grid"></div>
+              <div class="inline-add-row">
+                <input type="text" id="ph-gynae-other" placeholder="Other gynaecological history…" />
+                <button id="ph-gynae-other-add" class="btn btn-small">+ Add</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h3 class="panel-title">O/E — Examination</h3>
+        <div id="oe-section-toggles" class="oe-toggles"></div>
+        <div id="oe-panels" class="oe-panels"></div>
+      </div>
+
+      <div class="panel">
+        <h3 class="panel-title">Investigations</h3>
+        <div class="inv-input-wrap">
+          <input type="text" id="inv-input" placeholder="+ Add investigation… (e.g. CBC, CXR, TSH)" />
+          <div id="inv-suggestions" class="dropdown hidden"></div>
+        </div>
+        <div id="inv-quick" class="quick-picks" aria-label="Common investigations"></div>
+        <div id="inv-list" class="chip-list"></div>
+      </div>
+
+      <div class="panel">
+        <h3 class="panel-title" id="diagnosis-toggle">▸ Diagnosis</h3>
+        <div id="diagnosis-body">
+          <input type="text" id="diagnosis-search" placeholder="Search diagnosis…" />
+          <div id="diagnosis-selected" class="chip-list diagnosis-selected"></div>
+          <div id="saved-treatments-banner" class="saved-treatments-banner hidden"></div>
+          <div id="diagnosis-categories" class="diagnosis-categories hidden"></div>
+          <div class="inline-add-row">
+            <input type="text" id="diagnosis-custom-input" placeholder="Other diagnosis…" />
+            <button id="diagnosis-custom-add" class="btn btn-small">+ Add</button>
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- RIGHT COLUMN -->
+    <div class="col col-right">
+
+      <div class="panel">
+        <h3 class="panel-title">℞ Medicines</h3>
+        <div class="med-input-wrap">
+          <input type="text" id="med-input" placeholder="+ Add medicine… (brand or generic name)" />
+          <button id="med-add-custom" class="btn btn-small">Add as custom</button>
+          <div id="med-suggestions" class="dropdown hidden"></div>
+        </div>
+        <div id="med-list" class="med-list"></div>
+        <div class="save-as-treatment-row">
+          <button id="save-as-treatment-btn" class="btn btn-text">💾 Save as Treatment</button>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h3 class="panel-title">Advice</h3>
+        <div class="advice-input-wrap advice-split">
+          <div class="advice-search-wrap">
+            <input type="text" id="advice-input" placeholder="Search disease name…" title="Type a disease name to find it. To add your own single advice line, type it and press Enter." />
+            <div id="advice-suggestions" class="dropdown hidden"></div>
+          </div>
+          <div class="advice-disease-wrap">
+            <button type="button" id="advice-disease-btn" class="advice-disease-btn" aria-haspopup="true" aria-expanded="false"><span>Disease advice</span><span class="adv-caret">▾</span></button>
+            <div id="advice-disease-menu" class="dropdown advice-disease-menu hidden"></div>
+          </div>
+        </div>
+        <div id="advice-list" class="chip-list"></div>
+      </div>
+
+      <div class="panel">
+        <h3 class="panel-title">Follow up</h3>
+        <div class="followup-row">
+          <input type="text" id="fu-number" class="fu-number" inputmode="numeric" placeholder="e.g. 7" aria-label="Follow-up number" />
+          <select id="fu-unit" class="fu-unit" aria-label="Follow-up unit">
+            <option>দিন</option><option>সপ্তাহ</option><option>মাস</option><option>বছর</option>
+          </select>
+          <span class="fu-suffix">পরে আসবেন।</span>
+        </div>
+      </div>
+
+    </div>
+  </section>
+</main>
+
+<!-- ============ HISTORY VIEW ============ -->
+<main id="view-history" class="hidden">
+  <div class="view-header">
+    <button id="btn-back-main" class="btn btn-text">← Back</button>
+    <h2 id="history-title">Prescription history</h2>
+    <span id="history-total-count" class="history-total-count"></span>
+    <input type="text" id="history-search" placeholder="Search by name, patient ID, phone, or Rx ID…" />
+  </div>
+  <table class="history-table">
+    <thead><tr><th>SL</th><th>Patient</th><th>Patient ID</th><th>Prescription ID</th><th>Actions</th></tr></thead>
+    <tbody id="history-rows"></tbody>
+  </table>
+</main>
+
+<!-- ============ SETTINGS VIEW ============ -->
+<main id="view-settings" class="hidden">
+  <div class="view-header">
+    <button id="btn-back-main-2" class="btn btn-text">← Back</button>
+    <h2>Settings</h2>
+    <button id="settings-save" class="btn btn-primary">Save Settings</button>
+  </div>
+
+  <div class="settings-layout">
+    <nav class="settings-nav" id="settings-nav" aria-label="Settings sections">
+      <button type="button" class="settings-nav-item" data-pane="shortcuts" id="settings-nav-shortcuts" role="tab" aria-selected="false">Keyboard Shortcuts</button>
+      <button type="button" class="settings-nav-item" data-pane="doctor" id="settings-nav-doctor" role="tab" aria-selected="false">Doctor Profile</button>
+      <button type="button" class="settings-nav-item" data-pane="display" id="settings-nav-display" role="tab" aria-selected="false">Prescription Display</button>
+      <button type="button" class="settings-nav-item" data-pane="bodytext" id="settings-nav-bodytext" role="tab" aria-selected="false">Prescription Body Text</button>
+      <button type="button" class="settings-nav-item" data-pane="watermark" id="settings-nav-watermark" role="tab" aria-selected="false">Prescription Watermark</button>
+      <button type="button" class="settings-nav-item" data-pane="database" id="settings-nav-database" role="tab" aria-selected="false">Database</button>
+      <button type="button" class="settings-nav-item" data-pane="meddb" id="settings-nav-meddb" role="tab" aria-selected="false">Medicine &amp; Investigation Database</button>
+      <button type="button" class="settings-nav-item" data-pane="templates" id="settings-nav-templates" role="tab" aria-selected="false">Diagnosis &amp; Treatment Templates</button>
+      <button type="button" class="settings-nav-item" data-pane="advice" id="settings-nav-advice" role="tab" aria-selected="false">Advice by Disease</button>
+      <button type="button" class="settings-nav-item" data-pane="customitems" id="settings-nav-customitems" role="tab" aria-selected="false">My Custom Items</button>
+    </nav>
+    <div class="settings-content">
+      <section class="panel settings-pane hidden" id="settings-body-shortcuts" role="tabpanel">
+        <h3 class="panel-title">Keyboard Shortcuts</h3>
+        <div class="settings-section-body">
+        <div class="shortcut-row"><span class="shortcut-key">Ctrl / ⌘ + N</span><span>New Prescription</span></div>
+        <div class="shortcut-row"><span class="shortcut-key">Ctrl / ⌘ + S</span><span>Save</span></div>
+        <div class="shortcut-row"><span class="shortcut-key">Ctrl / ⌘ + P</span><span>Print</span></div>
+        <div class="shortcut-row"><span class="shortcut-key">Ctrl / ⌘ + K</span><span>Jump to Medicine Search</span></div>
+        <div class="shortcut-row"><span class="shortcut-key">↑ / ↓</span><span>Move through suggestions</span></div>
+        <div class="shortcut-row"><span class="shortcut-key">Enter</span><span>Select suggestion / advance to next field</span></div>
+        <div class="shortcut-row"><span class="shortcut-key">Esc</span><span>Close a popup or dropdown</span></div>
+        </div>
+      </section>
+
+      <section class="panel settings-pane hidden" id="settings-body-doctor" role="tabpanel">
+        <h3 class="panel-title">Doctor Profile</h3>
+        <div class="settings-section-body">
+        <div id="doctor-profile-fields"></div>
+
+        <h4 class="settings-subhead">Prescription Footer</h4>
+        <p class="settings-note">Text printed at the bottom-left and bottom-right of the prescription. Every box is its own line, and you can press Enter inside a box to start a new line. Use the "+ Add box" buttons for more boxes. Empty boxes print nothing.</p>
+        <div class="footer-group">
+          <div class="footer-group-title">Left Footer</div>
+          <div id="footer-left-rows"></div>
+          <button type="button" id="footer-left-add" class="btn btn-small">+ Add box to Left Footer</button>
+        </div>
+        <div class="footer-group">
+          <div class="footer-group-title">Right Footer</div>
+          <div id="footer-right-rows"></div>
+          <button type="button" id="footer-right-add" class="btn btn-small">+ Add box to Right Footer</button>
+        </div>
+
+        <label class="sfield"><span>Clinic Logo</span><input type="file" id="settings-logo-upload" accept="image/*" /></label>
+        <img id="settings-logo-preview" class="img-preview hidden" alt="Logo preview" />
+        <label class="checkbox-row"><input type="checkbox" id="settings-show-logo" /> Show Clinic Logo</label>
+
+        <label class="sfield"><span>Doctor Signature</span><input type="file" id="settings-signature-upload" accept="image/*" /></label>
+        <img id="settings-signature-preview" class="img-preview hidden" alt="Signature preview" />
+        <label class="checkbox-row"><input type="checkbox" id="settings-show-signature" /> Show Doctor Signature</label>
+        </div>
+      </section>
+
+      <section class="panel settings-pane hidden" id="settings-body-display" role="tabpanel">
+        <h3 class="panel-title">Prescription Display</h3>
+        <div class="settings-section-body">
+        <label class="checkbox-row"><input type="checkbox" id="settings-show-patient-id" /> Show patient ID on print</label>
+        <label class="checkbox-row"><input type="checkbox" id="settings-show-rx-id" /> Show prescription ID on print</label>
+        <label class="checkbox-row"><input type="checkbox" id="settings-show-time" /> Show time on print</label>
+        </div>
+      </section>
+
+      <section class="panel settings-pane hidden" id="settings-body-bodytext" role="tabpanel">
+        <h3 class="panel-title">Prescription Body Text</h3>
+        <div class="settings-section-body">
+        <p class="settings-note">Choose the font, size and colour used for each part of the printed prescription body. Leave a font or size on "Default" to keep the built-in look. Changes apply to the print preview and printed prescription after you press Save Settings.</p>
+        <div id="body-typography-fields"></div>
+        </div>
+      </section>
+
+      <section class="panel settings-pane hidden" id="settings-body-watermark" role="tabpanel">
+        <h3 class="panel-title">Prescription Watermark</h3>
+        <div class="settings-section-body">
+        <label class="checkbox-row"><input type="checkbox" id="settings-watermark-enabled" /> Enable watermark</label>
+        <label class="sfield"><span>Custom Watermark Image (optional)</span><input type="file" id="settings-watermark-upload" accept="image/*" /></label>
+        <img id="settings-watermark-preview" class="img-preview hidden" alt="Watermark preview" />
+        <button id="settings-watermark-clear" class="btn btn-small">Remove custom image (use built-in symbol)</button>
+        <label class="sfield"><span>Opacity: <span id="settings-watermark-opacity-val">5</span>%</span>
+          <input type="range" id="settings-watermark-opacity" min="0" max="20" value="5" />
+        </label>
+        <label class="sfield"><span>Position</span>
+          <select id="settings-watermark-position">
+            <option value="center">Center</option>
+            <option value="top-right">Top Right</option>
+            <option value="bottom-right">Bottom Right</option>
+            <option value="bottom-center">Bottom Center</option>
+          </select>
+        </label>
+        <label class="sfield"><span>Size</span>
+          <select id="settings-watermark-size"><option value="small">Small</option><option value="medium">Medium</option><option value="large">Large</option></select>
+        </label>
+        <p class="settings-note">The watermark only appears on the print preview and printed prescription — never behind the app UI.</p>
+        </div>
+      </section>
+
+      <section class="panel settings-pane hidden" id="settings-body-database" role="tabpanel">
+        <h3 class="panel-title">Database</h3>
+        <div class="settings-section-body">
+        <p class="settings-note">Patient records are stored locally in this browser. Regularly export a backup to prevent accidental data loss.</p>
+        <div class="settings-btn-row">
+          <button id="export-backup-btn" class="btn">Export Full Backup</button>
+          <label class="btn btn-file">Import Backup<input type="file" id="import-backup-input" accept="application/json" hidden /></label>
+        </div>
+        <div class="settings-btn-row">
+          <button id="export-patients-btn" class="btn">Export Patients</button>
+          <button id="export-prescriptions-btn" class="btn">Export Prescriptions</button>
+        </div>
+        <div class="settings-btn-row">
+          <button id="clear-all-btn" class="btn btn-danger">Clear All Data</button>
+        </div>
+        </div>
+      </section>
+
+      <section class="panel settings-pane hidden" id="settings-body-meddb" role="tabpanel">
+        <h3 class="panel-title">Medicine &amp; Investigation Database</h3>
+        <div class="settings-section-body">
+        <p class="settings-note">The built-in medicine list is loaded from a bundled Bangladesh brand/generic dataset (~40,600 brands). It's a point-in-time snapshot with no guarantee of being complete, current, or error-free — always verify anything clinically important, and re-import an updated CSV/JSON here when you have one.</p>
+        <div class="settings-btn-row">
+          <label class="btn btn-file">Import Medicines (CSV/JSON)<input type="file" id="import-medicine-input" accept=".csv,.json" hidden /></label>
+          <label class="btn btn-file">Import Investigations (CSV/JSON)<input type="file" id="import-investigation-input" accept=".csv,.json" hidden /></label>
+        </div>
+        </div>
+      </section>
+
+      <section class="panel settings-pane hidden" id="settings-body-templates" role="tabpanel">
+        <h3 class="panel-title">Diagnosis &amp; Treatment Templates</h3>
+        <div class="settings-section-body">
+        <p class="settings-note">Save your own medicine/advice/investigation set per diagnosis. Loading a template copies its items into the current prescription as fully editable — editing or deleting a template later never changes prescriptions that already used it.</p>
+        <button id="new-template-btn" class="btn btn-small">+ New Template</button>
+        <table class="history-table" id="templates-table">
+          <thead><tr><th>Diagnosis</th><th>Medicines</th><th>Advice</th><th>Investigations</th><th>Actions</th></tr></thead>
+          <tbody id="templates-rows"></tbody>
+        </table>
+        </div>
+      </section>
+
+      <section class="panel settings-pane hidden" id="settings-body-advice" role="tabpanel">
+        <h3 class="panel-title">Advice by Disease</h3>
+        <div class="settings-section-body">
+        <p class="settings-note">These are the diseases and advice lines offered in the <b>Disease advice</b> box on the Rx screen. Everything here saves automatically as you edit.</p>
+        <div class="adv-add-card">
+          <div class="adv-add-title">Add a new disease</div>
+          <input type="text" id="adv-new-title" placeholder="Disease or condition name, e.g. Anemia in Pregnancy" />
+          <textarea id="adv-new-lines" rows="3" placeholder="Advice lines — one per line (optional, you can add more later)"></textarea>
+          <button type="button" id="adv-new-btn" class="btn btn-primary btn-small">+ Add disease</button>
+        </div>
+        <div id="adv-settings-list" class="adv-settings-list"></div>
+        </div>
+      </section>
+
+      <section class="panel settings-pane hidden" id="settings-body-customitems" role="tabpanel">
+        <h3 class="panel-title">My Custom Items</h3>
+        <div class="settings-section-body">
+        <p class="settings-note">Diagnoses, history findings, investigations, and advice you've typed yourself that aren't in the built-in lists — these stay yours even if the built-in database is updated later. Custom medicines appear in the medicine search itself (marked as My Medicines).</p>
+        <div id="my-items-filters" class="settings-btn-row"></div>
+        <div id="my-items-list" class="history-table-wrap"></div>
+        </div>
+      </section>
+
+    </div>
+  </div>
+</main>
+
+<!-- ============ PRINT PREVIEW OVERLAY ============ -->
+<div id="print-preview-overlay" class="overlay hidden">
+  <div class="overlay-panel print-preview-panel">
+    <div class="overlay-header print-preview-header">
+      <div class="print-preview-title-wrap">
+        <h3>Print Preview</h3>
+        <span id="print-preview-meta" class="print-preview-meta"></span>
+      </div>
+      <div class="print-preview-zoom" role="group" aria-label="Preview zoom">
+        <button type="button" id="print-zoom-out" class="btn btn-small btn-icon" title="Zoom out">−</button>
+        <button type="button" id="print-zoom-fit" class="btn btn-small" title="Fit page to window">Fit</button>
+        <span id="print-zoom-label" class="print-zoom-label">100%</span>
+        <button type="button" id="print-zoom-100" class="btn btn-small" title="Actual size (100%)">100%</button>
+        <button type="button" id="print-zoom-in" class="btn btn-small btn-icon" title="Zoom in">+</button>
+      </div>
+      <div class="print-preview-actions">
+        <button id="print-preview-print" class="btn btn-primary">🖨 Print / Save PDF</button>
+        <button id="print-preview-close" class="btn">Close</button>
+      </div>
+    </div>
+    <div id="print-preview-body" class="print-preview-scroll">
+      <div id="print-preview-scale-box" class="print-preview-scale-box">
+        <div id="print-preview-stage" class="print-preview-stage"></div>
+      </div>
+    </div>
+    <div class="print-preview-statusbar">
+      <span>A4 · 210 × 297 mm</span>
+      <span>Tip: Choose <b>Save as PDF</b> in the print dialog and enable <b>Background graphics</b> for full styling.</span>
+    </div>
+  </div>
+</div>
+
+<!-- ============ SHARE FALLBACK OVERLAY ============ -->
+<div id="share-overlay" class="overlay hidden">
+  <div class="overlay-panel share-panel">
+    <div class="overlay-header">
+      <h3>Share Prescription</h3>
+      <button id="share-close" class="btn">Close</button>
+    </div>
+    <div class="settings-btn-row">
+      <button id="share-whatsapp" class="btn">Share via WhatsApp</button>
+      <button id="share-email" class="btn">Email Prescription</button>
+    </div>
+    <label class="sfield"><span>Summary text (copy manually if needed)</span>
+      <textarea id="share-text-preview" rows="8" readonly></textarea>
+    </label>
+  </div>
+</div>
+
+<!-- ============ SAVE AS TREATMENT OVERLAY ============ -->
+<div id="save-treatment-overlay" class="overlay hidden">
+  <div class="overlay-panel save-treatment-panel">
+    <div class="overlay-header">
+      <h3 id="save-treatment-title">Save as Treatment</h3>
+      <button id="save-treatment-close" class="btn">Close</button>
+    </div>
+    <div id="save-treatment-body" class="save-treatment-body"></div>
+  </div>
+</div>
+
+<!-- ============ TREATMENT TEMPLATE EDITOR OVERLAY ============ -->
+<div id="template-editor-overlay" class="overlay hidden">
+  <div class="overlay-panel template-editor-panel">
+    <div class="overlay-header">
+      <h3 id="template-editor-title">New Treatment Template</h3>
+      <div>
+        <button id="template-editor-save" class="btn btn-primary">Save Template</button>
+        <button id="template-editor-close" class="btn">Cancel</button>
+      </div>
+    </div>
+    <div class="template-editor-body">
+      <label class="sfield"><span>Diagnosis</span>
+        <div class="patient-search-wrap">
+          <input type="text" id="tpl-diagnosis-input" placeholder="Search or type a diagnosis…" />
+          <div id="tpl-diagnosis-suggestions" class="dropdown hidden"></div>
+        </div>
+      </label>
+
+      <div class="panel">
+        <h3 class="panel-title">Treatment Medicines</h3>
+        <div class="med-input-wrap">
+          <input type="text" id="tpl-med-input" placeholder="+ Add medicine… (brand or generic name)" />
+          <button id="tpl-med-add-custom" class="btn btn-small">Add as custom</button>
+          <div id="tpl-med-suggestions" class="dropdown hidden"></div>
+        </div>
+        <div id="tpl-med-list" class="med-list"></div>
+      </div>
+
+      <div class="panel">
+        <h3 class="panel-title">Advice</h3>
+        <div class="advice-input-wrap">
+          <input type="text" id="tpl-advice-input" placeholder="Search or type advice…" />
+          <div id="tpl-advice-suggestions" class="dropdown hidden"></div>
+        </div>
+        <div id="tpl-advice-list" class="chip-list"></div>
+      </div>
+
+      <div class="panel">
+        <h3 class="panel-title">Investigations</h3>
+        <div class="inv-input-wrap">
+          <input type="text" id="tpl-inv-input" placeholder="+ Add investigation…" />
+          <div id="tpl-inv-suggestions" class="dropdown hidden"></div>
+        </div>
+        <div id="tpl-inv-list" class="chip-list"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Hidden root used only when the browser print dialog fires -->
+<div id="print-root"></div>
+
+<div id="toast" class="toast"></div>
+
+<script src="assets/medicines-data.js"></script>
+<script src="js/database.js"></script>
+<script src="js/medicines.js"></script>
+<script src="js/medicine-preferences.js"></script>
+<script src="js/investigations.js"></script>
+<script src="js/advice-catalog.js"></script>
+<script src="js/templates.js"></script>
+<script src="js/custom-items.js"></script>
+<script src="js/treatment-templates.js"></script>
+<script src="js/bangla.js"></script>
+<script src="js/print.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
