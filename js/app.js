@@ -470,6 +470,8 @@ function wireShortcuts() {
       if (!printOverlay.classList.contains('hidden')) { printOverlay.classList.add('hidden'); return; }
       if (!shareOverlay.classList.contains('hidden')) { shareOverlay.classList.add('hidden'); return; }
       if (patientOverlay && !patientOverlay.classList.contains('hidden')) { closePatientModal(true); return; }
+      const settingsView = document.getElementById('view-settings');
+      if (settingsView && settingsView.classList.contains('settings-drawer-open')) { setSettingsDrawerOpen(false); return; }
       document.querySelectorAll('.dropdown:not(.hidden)').forEach((d) => d.classList.add('hidden'));
     }
   });
@@ -3509,12 +3511,31 @@ function openShareFallback(text, rx) {
 /* Settings                                                           */
 /* ---------------------------------------------------------------- */
 
+function setSettingsDrawerOpen(isOpen) {
+  const view = document.getElementById('view-settings');
+  const toggleBtn = document.getElementById('settings-drawer-toggle');
+  if (!view) return;
+  view.classList.toggle('settings-drawer-open', Boolean(isOpen));
+  if (toggleBtn) toggleBtn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+}
+
 function wireSettingsView() {
   // Left-hand menu: clicking a heading opens its pane on the right and
-  // closes the previously open one. The open heading is highlighted.
+  // closes the previously open one. On mobile (<=900px) it slides in as a drawer.
   wireAdviceSettings();
+  const toggleBtn = document.getElementById('settings-drawer-toggle');
+  const closeBtn = document.getElementById('settings-drawer-close');
+  const backdrop = document.getElementById('settings-drawer-backdrop');
+  if (toggleBtn) toggleBtn.addEventListener('click', () => {
+    const view = document.getElementById('view-settings');
+    setSettingsDrawerOpen(!(view && view.classList.contains('settings-drawer-open')));
+  });
+  if (closeBtn) closeBtn.addEventListener('click', () => setSettingsDrawerOpen(false));
+  if (backdrop) backdrop.addEventListener('click', () => setSettingsDrawerOpen(false));
+
   document.querySelectorAll('.settings-nav-item').forEach((btn) => {
     btn.addEventListener('click', () => {
+      setSettingsDrawerOpen(false);
       const route = PANE_TO_ROUTE[btn.dataset.pane] || '/settings/doctor';
       navigateTo(route);
     });
@@ -3576,7 +3597,12 @@ function showSettingsPane(name) {
     const active = btn.dataset.pane === name;
     btn.classList.toggle('active', active);
     btn.setAttribute('aria-selected', active ? 'true' : 'false');
+    if (active) {
+      const toggleBtn = document.getElementById('settings-drawer-toggle');
+      if (toggleBtn) toggleBtn.textContent = `☰ ${btn.textContent.trim()}`;
+    }
   });
+  setSettingsDrawerOpen(false);
 }
 
 function buildBodyTypographyFieldsUI() {

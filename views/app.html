@@ -371,12 +371,18 @@
 <main id="view-settings" class="hidden">
   <div class="view-header">
     <button id="btn-back-main-2" class="btn btn-text">← Back</button>
+    <button type="button" id="settings-drawer-toggle" class="btn btn-small settings-drawer-toggle" aria-controls="settings-nav" aria-expanded="false">☰ Sections</button>
     <h2>Settings</h2>
     <button id="settings-save" class="btn btn-primary">Save Settings</button>
   </div>
 
   <div class="settings-layout">
+    <div id="settings-drawer-backdrop" class="settings-drawer-backdrop" aria-hidden="true"></div>
     <nav class="settings-nav" id="settings-nav" aria-label="Settings sections">
+      <div class="settings-drawer-header">
+        <span>Settings Sections</span>
+        <button type="button" id="settings-drawer-close" class="btn btn-small btn-icon" aria-label="Close settings menu">✕</button>
+      </div>
       <button type="button" class="settings-nav-item" data-pane="shortcuts" id="settings-nav-shortcuts" role="tab" aria-selected="false">Keyboard Shortcuts</button>
       <button type="button" class="settings-nav-item" data-pane="doctor" id="settings-nav-doctor" role="tab" aria-selected="false">Doctor Profile</button>
       <button type="button" class="settings-nav-item" data-pane="display" id="settings-nav-display" role="tab" aria-selected="false">Prescription Display</button>

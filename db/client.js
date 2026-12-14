@@ -190,15 +190,53 @@ async function initDatabase() {
         email TEXT NOT NULL,
         subject TEXT NOT NULL DEFAULT '',
         message TEXT NOT NULL,
-        created_at TEXT NOT NULL
+        status TEXT NOT NULL DEFAULT 'new' CHECK(status IN ('new', 'in_progress', 'resolved', 'archived')),
+        admin_note TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL DEFAULT ''
+      );
+
+      CREATE TABLE IF NOT EXISTS platform_settings (
+        key TEXT PRIMARY KEY,
+        data TEXT NOT NULL,
+        updated_at TEXT NOT NULL
       );
     `);
 
+    // Safe column migrations for existing contact_messages tables
+    for (const alterSql of [
+      "ALTER TABLE contact_messages ADD COLUMN status TEXT NOT NULL DEFAULT 'new'",
+      "ALTER TABLE contact_messages ADD COLUMN admin_note TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE contact_messages ADD COLUMN updated_at TEXT NOT NULL DEFAULT ''"
+    ]) {
+      try { await db.execute(alterSql); } catch {}
+    }
+
+    await seedPlatformDefaults(db);
     await seedAdminIfMissing(db);
     return db;
   })();
 
   return _initPromise;
+}
+
+const DEFAULT_CONTACT_INFO = {
+  heading: 'Questions, clinic onboarding, or feedback?',
+  subheading: 'Send us a message and we will get back to you as soon as possible.',
+  intro: "Whether you are setting up RxPad for your personal chamber, requesting a feature, or reporting an issue, we'd love to hear from you.",
+  supportEmail: 'support@rxpad.local',
+  supportPhone: '',
+  officeAddress: 'Dhaka, Bangladesh',
+  supportHours: 'Saturday – Thursday · 9:00 AM – 8:00 PM',
+  creatorName: 'Dr. Bulbul Ahmed'
+};
+
+async function seedPlatformDefaults(db) {
+  await db.execute({
+    sql: `INSERT OR IGNORE INTO platform_settings (key, data, updated_at)
+          VALUES ('contact_page', ?, ?)`,
+    args: [JSON.stringify(DEFAULT_CONTACT_INFO), new Date().toISOString()]
+  });
 }
 
 async function seedAdminIfMissing(db) {
@@ -282,6 +320,7 @@ async function writeAuditLog(db, actorTenantId, targetTenantId, action, details 
 }
 
 module.exports = {
+  DEFAULT_CONTACT_INFO,
   getDatabaseConfig,
   getDbClient,
   initDatabase,
