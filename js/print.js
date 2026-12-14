@@ -301,6 +301,9 @@ function renderPrintPrescription(prescription, patient, settings) {
   if (!settings.footer || !settings.footer.migrated) migrateFooterSettings(settings);
   const rightFooterLinesHtml = renderFooterLines(settings.footer.right, 'print-signature-sub');
   const hasSignatureImg = Boolean(doctor.signature && doctor.showSignature !== false);
+  const fallbackSignatureLabel = (hasSignatureImg && !rightFooterLinesHtml && doctor.name)
+    ? `<div class="print-signature-sub">${esc(formatDoctorTitle(doctor.name))}</div>`
+    : '';
   const footerHtml = `
     <footer class="print-footer">
       <div class="print-footer-left">
@@ -309,7 +312,7 @@ function renderPrintPrescription(prescription, patient, settings) {
       <div class="print-footer-right print-signature-area">
         ${hasSignatureImg ? `<img class="print-signature-img" src="${doctor.signature}" alt="Signature" />` : ''}
         ${(hasSignatureImg || rightFooterLinesHtml) ? `<div class="print-signature-rule"></div>` : ''}
-        ${rightFooterLinesHtml}
+        ${rightFooterLinesHtml || fallbackSignatureLabel}
       </div>
     </footer>`;
 

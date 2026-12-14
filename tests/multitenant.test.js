@@ -223,6 +223,21 @@ test('Multi-tenant registration, strict isolation, and independent sequences', a
   });
   assert.equal(shareRes2.json.token, shareRes.json.token);
 
+  // Save doctor signature in settings and verify public share returns it
+  const sigDataUrl = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+  await req('/api/db/settings/item', {
+    method: 'PUT',
+    cookie: cookieA,
+    body: {
+      item: {
+        key: 'app',
+        value: {
+          doctorProfile: { name: 'Dr. Alpha', signature: sigDataUrl, showSignature: true }
+        }
+      }
+    }
+  });
+
   // Public share page & API work without authentication
   const publicPage = await req(shareRes.json.sharePath);
   assert.equal(publicPage.status, 200);
@@ -232,6 +247,8 @@ test('Multi-tenant registration, strict isolation, and independent sequences', a
   assert.equal(publicApi.status, 200);
   assert.equal(publicApi.json.prescription.id, rxIdA.json.id);
   assert.equal(publicApi.json.patient.name, 'Patient A1');
+  assert.equal(publicApi.json.settings.doctorProfile.signature, sigDataUrl);
+  assert.equal(publicApi.json.settings.doctorProfile.showSignature, true);
 
   const invalidPublic = await req('/api/public/share/nonexistenttoken123');
   assert.equal(invalidPublic.status, 404);

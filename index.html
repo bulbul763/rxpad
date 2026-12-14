@@ -421,11 +421,17 @@
         </div>
 
         <label class="sfield"><span>Clinic Logo</span><input type="file" id="settings-logo-upload" accept="image/*" /></label>
-        <img id="settings-logo-preview" class="img-preview hidden" alt="Logo preview" />
+        <div class="settings-btn-row">
+          <img id="settings-logo-preview" class="img-preview hidden" alt="Logo preview" />
+          <button type="button" id="settings-logo-clear" class="btn btn-small hidden">Remove Logo</button>
+        </div>
         <label class="checkbox-row"><input type="checkbox" id="settings-show-logo" /> Show Clinic Logo</label>
 
         <label class="sfield"><span>Doctor Signature</span><input type="file" id="settings-signature-upload" accept="image/*" /></label>
-        <img id="settings-signature-preview" class="img-preview hidden" alt="Signature preview" />
+        <div class="settings-btn-row">
+          <img id="settings-signature-preview" class="img-preview hidden" alt="Signature preview" />
+          <button type="button" id="settings-signature-clear" class="btn btn-small hidden">Remove Signature</button>
+        </div>
         <label class="checkbox-row"><input type="checkbox" id="settings-show-signature" /> Show Doctor Signature</label>
         </div>
       </section>

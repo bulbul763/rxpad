@@ -704,7 +704,7 @@ textarea { resize: vertical; font-family: var(--font-ui); }
 .print-footer-left { max-width: 62%; }
 .print-footer-note { margin-bottom: 3px; line-height: 1.35; }
 .print-footer-right.print-signature-area { text-align: center; min-width: 140px; }
-.print-signature-img { max-height: 42px; display: block; margin: 0 auto 3px; }
+.print-signature-img { max-height: 46px; max-width: 180px; object-fit: contain; display: block; margin: 0 auto 3px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .print-signature-rule { border-top: 1px solid #94a3b8; margin: 2px auto 3px; width: 100%; }
 .print-signature-sub { font-size: 10px; color: #4b5563; line-height: 1.3; }
 

@@ -3529,6 +3529,16 @@ function wireSettingsView() {
 
   document.getElementById('settings-logo-upload').addEventListener('change', (e) => handleImageUpload(e, 'logo'));
   document.getElementById('settings-signature-upload').addEventListener('change', (e) => handleImageUpload(e, 'signature'));
+  document.getElementById('settings-logo-clear').addEventListener('click', () => clearDoctorImage('logo'));
+  document.getElementById('settings-signature-clear').addEventListener('click', () => clearDoctorImage('signature'));
+  document.getElementById('settings-show-logo').addEventListener('change', async (e) => {
+    state.settings.doctorProfile.showLogo = e.target.checked;
+    await persistSettings();
+  });
+  document.getElementById('settings-show-signature').addEventListener('change', async (e) => {
+    state.settings.doctorProfile.showSignature = e.target.checked;
+    await persistSettings();
+  });
 
   document.getElementById('settings-watermark-upload').addEventListener('change', (e) => {
     const file = e.target.files[0];
@@ -3690,9 +3700,11 @@ function loadSettingsIntoForm() {
 
   document.getElementById('settings-logo-preview').src = dp.logo || '';
   document.getElementById('settings-logo-preview').classList.toggle('hidden', !dp.logo);
+  document.getElementById('settings-logo-clear').classList.toggle('hidden', !dp.logo);
   document.getElementById('settings-show-logo').checked = dp.showLogo !== false;
   document.getElementById('settings-signature-preview').src = dp.signature || '';
   document.getElementById('settings-signature-preview').classList.toggle('hidden', !dp.signature);
+  document.getElementById('settings-signature-clear').classList.toggle('hidden', !dp.signature);
   document.getElementById('settings-show-signature').checked = dp.showSignature !== false;
 
   const wm = state.settings.watermark || DEFAULT_SETTINGS.watermark;
@@ -3721,15 +3733,46 @@ function loadSettingsIntoForm() {
   autoGrowAllTextareas();
 }
 
+function syncDoctorImagePreview(kind) {
+  const dataUrl = state.settings.doctorProfile[kind] || '';
+  const preview = document.getElementById(`settings-${kind}-preview`);
+  const clearBtn = document.getElementById(`settings-${kind}-clear`);
+  if (preview) {
+    preview.src = dataUrl;
+    preview.classList.toggle('hidden', !dataUrl);
+  }
+  if (clearBtn) {
+    clearBtn.classList.toggle('hidden', !dataUrl);
+  }
+}
+
 function handleImageUpload(e, kind) {
   const file = e.target.files[0];
   if (!file) return;
   const reader = new FileReader();
-  reader.onload = () => {
+  reader.onload = async () => {
     state.settings.doctorProfile[kind] = reader.result;
-    loadSettingsIntoForm();
+    if (kind === 'signature') {
+      state.settings.doctorProfile.showSignature = true;
+      document.getElementById('settings-show-signature').checked = true;
+    } else if (kind === 'logo') {
+      state.settings.doctorProfile.showLogo = true;
+      document.getElementById('settings-show-logo').checked = true;
+    }
+    syncDoctorImagePreview(kind);
+    await persistSettings();
+    toast(`${kind === 'signature' ? 'Doctor signature' : 'Clinic logo'} uploaded and saved.`);
   };
   reader.readAsDataURL(file);
+}
+
+async function clearDoctorImage(kind) {
+  state.settings.doctorProfile[kind] = '';
+  const input = document.getElementById(`settings-${kind}-upload`);
+  if (input) input.value = '';
+  syncDoctorImagePreview(kind);
+  await persistSettings();
+  toast(`${kind === 'signature' ? 'Doctor signature' : 'Clinic logo'} removed.`);
 }
 
 async function saveSettingsFromForm() {
