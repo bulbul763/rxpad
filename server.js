@@ -937,7 +937,16 @@ async function handleApi(req, res, pathname) {
       if (targetId === ctx.user.id) {
         return sendJson(res, 400, { error: 'You cannot delete your own currently signed-in admin account.' });
       }
-      await db.execute({ sql: 'DELETE FROM tenants WHERE id = ?', args: [targetId] });
+      await db.batch([
+        { sql: 'UPDATE sessions SET acting_as_tenant_id = NULL WHERE acting_as_tenant_id = ?', args: [targetId] },
+        { sql: 'DELETE FROM sessions WHERE tenant_id = ?', args: [targetId] },
+        { sql: 'DELETE FROM rx_shares WHERE tenant_id = ?', args: [targetId] },
+        { sql: 'DELETE FROM daily_sequences WHERE tenant_id = ?', args: [targetId] },
+        { sql: 'DELETE FROM tenant_kv WHERE tenant_id = ?', args: [targetId] },
+        { sql: 'DELETE FROM prescriptions WHERE tenant_id = ?', args: [targetId] },
+        { sql: 'DELETE FROM patients WHERE tenant_id = ?', args: [targetId] },
+        { sql: 'DELETE FROM tenants WHERE id = ?', args: [targetId] }
+      ], 'write');
       await writeAuditLog(db, ctx.user.id, targetId, 'admin.tenant_deleted', `Deleted tenant ${target.email} and all data`);
       return sendJson(res, 200, { ok: true });
     }

@@ -39,17 +39,27 @@ function createSlug(base) {
   return `${clean}-${crypto.randomBytes(3).toString('hex')}`;
 }
 
+function getDatabaseConfig() {
+  const rawUrl = (process.env.TURSO_DATABASE_URL || process.env.DATABASE_URL || '').trim();
+  const dbUrl = rawUrl || `file:${DEFAULT_DB_PATH.replace(/\\/g, '/')}`;
+  const authToken = (process.env.TURSO_AUTH_TOKEN || process.env.DATABASE_AUTH_TOKEN || '').trim() || undefined;
+  const isLocalFile = dbUrl.startsWith('file:');
+  return { dbUrl, authToken, isLocalFile };
+}
+
 function getDbClient() {
   if (_client) return _client;
 
-  const dbUrl = process.env.DATABASE_URL || `file:${DEFAULT_DB_PATH.replace(/\\/g, '/')}`;
-  if (dbUrl.startsWith('file:')) {
+  const { dbUrl, authToken, isLocalFile } = getDatabaseConfig();
+  if (isLocalFile) {
     fs.mkdirSync(DATA_DIR, { recursive: true });
+  } else if (!authToken) {
+    console.warn('[RxPad] Remote Turso/libSQL URL configured without TURSO_AUTH_TOKEN / DATABASE_AUTH_TOKEN.');
   }
 
   _client = createClient({
     url: dbUrl,
-    authToken: process.env.DATABASE_AUTH_TOKEN || undefined
+    authToken
   });
 
   return _client;
@@ -59,12 +69,16 @@ async function initDatabase() {
   if (_initPromise) return _initPromise;
   _initPromise = (async () => {
     const db = getDbClient();
-    const isLocalFile = !process.env.DATABASE_URL || process.env.DATABASE_URL.startsWith('file:');
+    const { dbUrl, isLocalFile } = getDatabaseConfig();
 
     if (isLocalFile) {
       await db.execute('PRAGMA journal_mode = WAL');
+      await db.execute('PRAGMA foreign_keys = ON');
+    } else {
+      try { await db.execute('PRAGMA foreign_keys = ON'); } catch {}
     }
-    await db.execute('PRAGMA foreign_keys = ON');
+
+    console.log(`[RxPad] Database mode: ${isLocalFile ? 'Local SQLite' : 'Turso / libSQL'} (${dbUrl.split('?')[0]})`);
 
     await db.executeMultiple(`
       CREATE TABLE IF NOT EXISTS tenants (
@@ -255,6 +269,7 @@ async function writeAuditLog(db, actorTenantId, targetTenantId, action, details 
 }
 
 module.exports = {
+  getDatabaseConfig,
   getDbClient,
   initDatabase,
   hashPassword,

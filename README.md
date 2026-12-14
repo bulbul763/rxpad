@@ -46,6 +46,12 @@ Copy `.env.example` to `.env` and adjust as needed:
 ```env
 PORT=3000
 BASE_URL=http://localhost:3000
+
+# Turso (recommended for cloud / multi-instance deployment)
+# TURSO_DATABASE_URL=libsql://your-db-name-your-org.turso.io
+# TURSO_AUTH_TOKEN=your-turso-auth-token
+
+# Local SQLite fallback (used when TURSO_DATABASE_URL is not set)
 # DATABASE_URL=file:./data/rxpad.db
 # DATABASE_AUTH_TOKEN=
 # ADMIN_EMAIL=admin@rxpad.local
@@ -53,7 +59,17 @@ BASE_URL=http://localhost:3000
 ```
 
 - Set `BASE_URL` to your LAN IP or public domain (e.g. `https://rx.example.com`) so generated QR codes and share links point to the right host.
-- If `DATABASE_URL` is omitted, SQLite stores data locally at `./data/rxpad.db`.
+- If `TURSO_DATABASE_URL` and `DATABASE_URL` are omitted, SQLite stores data locally at `./data/rxpad.db`.
+
+### Switching to Turso
+
+1. Create a database on [Turso](https://turso.tech) and get your database URL (`libsql://...`) and auth token.
+2. Add `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` to `.env`.
+3. *(Optional)* If you already have local records in `./data/rxpad.db`, migrate them into Turso:
+   ```bash
+   npm run migrate:turso
+   ```
+4. Start the server (`npm start` or `npm run dev`). Schema tables and the default Admin account are initialized automatically if empty.
 
 ### Running the Server
 

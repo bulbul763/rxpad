@@ -6,6 +6,7 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node --watch server.js",
+    "migrate:turso": "node scripts/migrate-to-turso.js",
     "test": "node --test tests/*.test.js"
   },
   "keywords": [],
