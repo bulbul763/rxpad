@@ -153,6 +153,7 @@ async function init() {
     wirePatientModal();
     wireHistoryView();
     wirePrintPreview();
+    wireMobilePanelCollapse();
 
     startClock();
     await newPrescription(false);
@@ -1667,7 +1668,10 @@ async function buildPreviousHistoryUI() {
     });
   });
 
-  document.getElementById('prevhx-toggle').addEventListener('click', () => togglePanelCollapse('prevhx-toggle', 'prevhx-body'));
+  document.getElementById('prevhx-toggle').addEventListener('click', () => {
+    if (window.matchMedia('(max-width: 767px)').matches) return;
+    togglePanelCollapse('prevhx-toggle', 'prevhx-body');
+  });
 
   renderPreviousHistory();
 }
@@ -1691,6 +1695,38 @@ function togglePanelCollapse(toggleId, bodyId) {
   const toggle = document.getElementById(toggleId);
   const collapsed = body.classList.toggle('hidden');
   toggle.textContent = toggle.textContent.replace(/^./, collapsed ? '▸' : '▾');
+}
+
+function wireMobilePanelCollapse() {
+  const mq = window.matchMedia('(max-width: 767px)');
+  const panels = [...document.querySelectorAll('[data-mobile-collapsible]')];
+
+  const syncPanelsForViewport = () => {
+    const isMobile = mq.matches;
+    panels.forEach((panel) => {
+      panel.classList.toggle('mobile-collapsed', isMobile);
+    });
+    if (isMobile) {
+      const prevBody = document.getElementById('prevhx-body');
+      if (prevBody) prevBody.classList.remove('hidden');
+    }
+  };
+
+  panels.forEach((panel) => {
+    const title = panel.querySelector(':scope > .panel-title');
+    if (!title) return;
+    title.addEventListener('click', () => {
+      if (!mq.matches) return;
+      panel.classList.toggle('mobile-collapsed');
+    });
+  });
+
+  syncPanelsForViewport();
+  if (typeof mq.addEventListener === 'function') {
+    mq.addEventListener('change', syncPanelsForViewport);
+  } else if (typeof mq.addListener === 'function') {
+    mq.addListener(syncPanelsForViewport);
+  }
 }
 
 function renderPreviousHistory() {
@@ -1841,7 +1877,10 @@ async function buildDiagnosisUI() {
     scheduleAutosave();
   });
 
-  document.getElementById('diagnosis-toggle').addEventListener('click', () => togglePanelCollapse('diagnosis-toggle', 'diagnosis-categories'));
+  document.getElementById('diagnosis-toggle').addEventListener('click', () => {
+    if (window.matchMedia('(max-width: 767px)').matches) return;
+    togglePanelCollapse('diagnosis-toggle', 'diagnosis-categories');
+  });
 
   renderDiagnosis();
 }

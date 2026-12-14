@@ -193,6 +193,33 @@ textarea { resize: vertical; font-family: var(--font-ui); }
   box-shadow: var(--shadow);
 }
 .panel-title { margin: 0 0 10px; font-size: 13.5px; text-transform: uppercase; letter-spacing: .04em; color: var(--primary-dark); border-bottom: 2px solid var(--primary-tint); padding-bottom: 6px; }
+@media (max-width: 767px) {
+  [data-mobile-collapsible] > .panel-title {
+    cursor: pointer;
+    user-select: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  [data-mobile-collapsible] > .panel-title::after {
+    content: "▾";
+    font-size: 13px;
+    color: var(--muted);
+    flex: 0 0 auto;
+  }
+  [data-mobile-collapsible].mobile-collapsed > .panel-title {
+    margin-bottom: 0;
+    padding-bottom: 0;
+    border-bottom-color: transparent;
+  }
+  [data-mobile-collapsible].mobile-collapsed > .panel-title::after {
+    content: "▸";
+  }
+  [data-mobile-collapsible].mobile-collapsed > .mobile-panel-body {
+    display: none;
+  }
+}
 .settings-section-body { padding-top: 2px; }
 .dp-field-row { margin-bottom: 10px; }
 .dp-field-label { display: block; font-size: 11.5px; font-weight: 700; color: var(--muted); margin-bottom: 3px; }

@@ -101,26 +101,28 @@
     <!-- LEFT COLUMN -->
     <div class="col col-left">
 
-      <div class="panel">
+      <div class="panel" data-mobile-collapsible="true">
         <h3 class="panel-title">C/C — Chief Complaints</h3>
-        <div class="cc-input-row">
-          <div class="cc-input-wrap">
-            <input type="text" id="cc-input" placeholder="Type a complaint…" />
-            <div id="cc-suggestions" class="dropdown hidden"></div>
+        <div class="mobile-panel-body">
+          <div class="cc-input-row">
+            <div class="cc-input-wrap">
+              <input type="text" id="cc-input" placeholder="Type a complaint…" />
+              <div id="cc-suggestions" class="dropdown hidden"></div>
+            </div>
+            <input type="text" id="cc-duration" placeholder="Duration" class="cc-duration" />
+            <select id="cc-unit" class="cc-unit">
+              <option>days</option><option>weeks</option><option>months</option><option>years</option><option>hours</option>
+            </select>
+            <button id="cc-add-btn" class="btn btn-small">+ Add</button>
           </div>
-          <input type="text" id="cc-duration" placeholder="Duration" class="cc-duration" />
-          <select id="cc-unit" class="cc-unit">
-            <option>days</option><option>weeks</option><option>months</option><option>years</option><option>hours</option>
-          </select>
-          <button id="cc-add-btn" class="btn btn-small">+ Add</button>
+          <div id="cc-quick" class="quick-picks" aria-label="Common symptoms"></div>
+          <div id="cc-list" class="chip-list"></div>
         </div>
-        <div id="cc-quick" class="quick-picks" aria-label="Common symptoms"></div>
-        <div id="cc-list" class="chip-list"></div>
       </div>
 
-      <div class="panel">
+      <div class="panel" data-mobile-collapsible="true">
         <h3 class="panel-title" id="prevhx-toggle">▾ Previous History</h3>
-        <div id="prevhx-body">
+        <div id="prevhx-body" class="mobile-panel-body">
           <div id="prevhx-toggles" class="oe-toggles">
             <label class="oe-toggle"><input type="checkbox" data-ph-toggle="drug" /> Drug History</label>
             <label class="oe-toggle"><input type="checkbox" data-ph-toggle="disease" /> Disease History</label>
@@ -211,25 +213,29 @@
         </div>
       </div>
 
-      <div class="panel">
+      <div class="panel" data-mobile-collapsible="true">
         <h3 class="panel-title">O/E — Examination</h3>
-        <div id="oe-section-toggles" class="oe-toggles"></div>
-        <div id="oe-panels" class="oe-panels"></div>
-      </div>
-
-      <div class="panel">
-        <h3 class="panel-title">Investigations</h3>
-        <div class="inv-input-wrap">
-          <input type="text" id="inv-input" placeholder="+ Add investigation… (e.g. CBC, CXR, TSH)" />
-          <div id="inv-suggestions" class="dropdown hidden"></div>
+        <div class="mobile-panel-body">
+          <div id="oe-section-toggles" class="oe-toggles"></div>
+          <div id="oe-panels" class="oe-panels"></div>
         </div>
-        <div id="inv-quick" class="quick-picks" aria-label="Common investigations"></div>
-        <div id="inv-list" class="chip-list"></div>
       </div>
 
-      <div class="panel">
+      <div class="panel" data-mobile-collapsible="true">
+        <h3 class="panel-title">Investigations</h3>
+        <div class="mobile-panel-body">
+          <div class="inv-input-wrap">
+            <input type="text" id="inv-input" placeholder="+ Add investigation… (e.g. CBC, CXR, TSH)" />
+            <div id="inv-suggestions" class="dropdown hidden"></div>
+          </div>
+          <div id="inv-quick" class="quick-picks" aria-label="Common investigations"></div>
+          <div id="inv-list" class="chip-list"></div>
+        </div>
+      </div>
+
+      <div class="panel" data-mobile-collapsible="true">
         <h3 class="panel-title" id="diagnosis-toggle">▸ Diagnosis</h3>
-        <div id="diagnosis-body">
+        <div id="diagnosis-body" class="mobile-panel-body">
           <input type="text" id="diagnosis-search" placeholder="Search diagnosis…" />
           <div id="diagnosis-selected" class="chip-list diagnosis-selected"></div>
           <div id="saved-treatments-banner" class="saved-treatments-banner hidden"></div>
