@@ -32,7 +32,11 @@ body {
   color: var(--ink);
   font-size: 14px;
   line-height: 1.5;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
 }
+main { flex: 1 0 auto; }
 a { color: var(--primary); text-decoration: none; }
 a:hover { text-decoration: underline; }
 .hidden { display: none !important; }
@@ -250,6 +254,8 @@ a:hover { text-decoration: underline; }
 .feature-card p { margin: 0; color: var(--muted); font-size: 13.5px; }
 
 .portal-footer {
+  margin-top: auto;
+  flex-shrink: 0;
   border-top: 1px solid var(--border);
   background: var(--surface);
   padding: 20px;
@@ -260,7 +266,7 @@ a:hover { text-decoration: underline; }
 
 /* Auth pages */
 .auth-shell {
-  min-height: calc(100vh - 61px);
+  flex: 1 0 auto;
   display: grid;
   place-items: center;
   padding: 28px 16px;
@@ -347,6 +353,8 @@ a:hover { text-decoration: underline; }
 
 /* Admin layout */
 .admin-main {
+  flex: 1 0 auto;
+  width: 100%;
   max-width: 1280px;
   margin: 0 auto;
   padding: 22px 20px 60px;
