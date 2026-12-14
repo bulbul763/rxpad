@@ -53,7 +53,7 @@ const DEMO_MEDICINES = [
 const DOSAGE_FORMS = ['Tablet', 'Capsule', 'Syrup', 'Suspension', 'Injection', 'Cream', 'Ointment', 'Gel', 'Drops', 'Inhaler', 'Nebulizer', 'Suppository', 'Powder', 'Solution', 'Other'];
 const ROUTES = ['Oral', 'IV', 'IM', 'SC', 'Topical', 'Inhalation', 'Nasal', 'Ophthalmic', 'Otic', 'Rectal', 'Vaginal', 'Sublingual', 'Other'];
 const MEAL_INSTRUCTIONS = ['Before Meal', 'After Meal', 'With Meal', 'Empty Stomach', 'Any Time', 'Bedtime', 'Custom'];
-const SCHEDULES = ['0+0+1', '0+1+0', '1+0+0', '1+1+0', '1+0+1', '0+1+1', '1+1+1', '1+1+1+1', '1/2+0+1', '1/2+1/2+1/2', 'SOS', 'STAT', 'OD', 'BD', 'TDS', 'QID', 'HS', 'PRN', 'Custom'];
+const SCHEDULES = ['0+0+1', '0+1+0', '1+0+0', '1+1+0', '1+0+1', '0+1+1', '1+1+1', '1+1+1+1', '1/2+0+1', '1/2+1/2+1/2', 'Custom'];
 // The updated dataset uses more specific dosage forms (e.g. "Eye Drops", "XR Tablet").
 // Add every form found in the bundled data to the dropdown list so existing
 // records show their real form instead of silently falling back to "Tablet".
