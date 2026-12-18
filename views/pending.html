@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pending Admin Approval — RxPad</title>
+  <link rel="stylesheet" href="/css/portal.css" />
+</head>
+<body>
+  <header class="portal-nav">
+    <div class="portal-nav-inner">
+      <a href="/" class="brand">
+        <span class="brand-mark">℞</span>
+        <span>Rx<span class="brand-accent">Pad</span></span>
+      </a>
+      <div class="nav-actions">
+        <a href="/" class="btn btn-sm">Home</a>
+        <a href="/contact" class="btn btn-sm">Contact Support</a>
+        <button type="button" id="pending-logout-btn" class="btn btn-sm">Logout</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="auth-shell">
+    <section class="auth-card auth-card-wide">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+        <span class="badge badge-pending">Pending Admin Approval</span>
+        <span id="pending-status-note" style="font-size:12px;color:var(--muted);">Awaiting confirmation</span>
+      </div>
+      <h1>Your profile is under review</h1>
+      <p class="auth-subtitle">
+        Thank you for registering with RxPad. Your account is open, and an administrator must confirm your profile before you can access the prescription workspace. Please wait until this process is completed.
+      </p>
+
+      <div id="pending-alert" class="alert alert-info hidden"></div>
+
+      <div id="pending-profile-box" style="padding:14px 16px;background:var(--surface-2);border:1px solid var(--border);border-radius:10px;margin-bottom:18px;font-size:13.5px;display:grid;gap:6px;">
+        <div><strong>Doctor / Name:</strong> <span id="p-name">Loading…</span></div>
+        <div><strong>Clinic / Hospital:</strong> <span id="p-clinic">—</span></div>
+        <div><strong>Email:</strong> <span id="p-email">—</span></div>
+        <div><strong>Phone:</strong> <span id="p-phone">—</span></div>
+        <div><strong>BMDC / Reg No.:</strong> <span id="p-reg">—</span></div>
+      </div>
+
+      <div style="display:flex;gap:10px;flex-wrap:wrap;">
+        <button type="button" id="btn-check-approval" class="btn btn-primary" style="flex:1 1 200px;">↻ Check Approval Status</button>
+        <button type="button" id="btn-pending-signout" class="btn">Sign Out</button>
+      </div>
+
+      <div class="auth-footer">
+        Need urgent verification? <a href="/contact">Contact our support team</a>
+      </div>
+    </section>
+  </main>
+
+  <footer class="portal-footer">
+    <div class="footer-links">
+      <a href="/about">About Us</a>
+      <a href="/story">Our Story</a>
+      <a href="/contact">Contact Us</a>
+      <a href="/privacy">Privacy Policy</a>
+    </div>
+    RxPad — Created with love by <strong>Dr. Bulbul Ahmed</strong>
+  </footer>
+
+  <script>
+    const alertEl = document.getElementById('pending-alert');
+    const checkBtn = document.getElementById('btn-check-approval');
+
+    function showPendingAlert(msg, type = 'info') {
+      alertEl.textContent = msg;
+      alertEl.className = `alert alert-${type}`;
+      alertEl.classList.remove('hidden');
+    }
+
+    async function loadPendingStatus(manual = false) {
+      if (manual) {
+        checkBtn.disabled = true;
+        checkBtn.textContent = 'Checking…';
+      }
+      try {
+        const res = await fetch('/api/auth/me', { credentials: 'same-origin' });
+        const data = await res.json();
+        if (!data || !data.authenticated) {
+          window.location.href = '/login';
+          return;
+        }
+        if (!data.pending) {
+          showPendingAlert('Your profile has been approved! Redirecting to workspace…', 'success');
+          setTimeout(() => {
+            window.location.href = (data.user && data.user.role === 'admin') ? '/admin' : '/rx';
+          }, 500);
+          return;
+        }
+        const u = data.user || {};
+        document.getElementById('p-name').textContent = u.fullName || '—';
+        document.getElementById('p-clinic').textContent = u.clinicName || '—';
+        document.getElementById('p-email').textContent = u.email || '—';
+        document.getElementById('p-phone').textContent = u.phone || '—';
+        document.getElementById('p-reg').textContent = u.regNumber || '—';
+        if (manual) {
+          showPendingAlert('Still pending admin approval. Please check again shortly.', 'info');
+        }
+      } catch {
+        if (manual) showPendingAlert('Could not check status. Please try again.', 'error');
+      } finally {
+        if (manual) {
+          checkBtn.disabled = false;
+          checkBtn.textContent = '↻ Check Approval Status';
+        }
+      }
+    }
+
+    async function doLogout() {
+      await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
+      window.location.href = '/login';
+    }
+
+    document.getElementById('pending-logout-btn').addEventListener('click', doLogout);
+    document.getElementById('btn-pending-signout').addEventListener('click', doLogout);
+    checkBtn.addEventListener('click', () => loadPendingStatus(true));
+
+    loadPendingStatus(false);
+  </script>
+</body>
+</html>

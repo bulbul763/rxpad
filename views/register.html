@@ -23,7 +23,7 @@
   <main class="auth-shell">
     <section class="auth-card auth-card-wide">
       <h1>Create your Doctor Account</h1>
-      <p class="auth-subtitle">Set up your private clinic prescription workspace in seconds.</p>
+      <p class="auth-subtitle">Register your clinic profile. An administrator will review and confirm your account before workspace access.</p>
 
       <div id="reg-error" class="alert alert-error hidden"></div>
 
@@ -69,7 +69,7 @@
           </div>
         </div>
 
-        <button type="submit" id="reg-submit" class="btn btn-primary btn-block btn-lg">Create Account &amp; Open RxPad</button>
+        <button type="submit" id="reg-submit" class="btn btn-primary btn-block btn-lg">Register Account</button>
       </form>
 
       <div class="auth-footer">
@@ -138,15 +138,15 @@
         if (!res.ok) {
           showError(data.error || 'Registration failed.');
           submitBtn.disabled = false;
-          submitBtn.textContent = 'Create Account & Open RxPad';
+          submitBtn.textContent = 'Register Account';
           return;
         }
 
-        window.location.href = data.redirectTo || '/rx';
+        window.location.href = data.redirectTo || '/pending';
       } catch (err) {
         showError('Network error while connecting to server.');
         submitBtn.disabled = false;
-        submitBtn.textContent = 'Create Tenant & Open RxPad';
+        submitBtn.textContent = 'Register Account';
       }
     });
   </script>

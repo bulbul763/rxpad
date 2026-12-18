@@ -109,6 +109,10 @@
           return;
         }
 
+        if (data.pending) {
+          window.location.href = data.redirectTo || '/pending';
+          return;
+        }
         const params = new URLSearchParams(window.location.search);
         const nextUrl = params.get('next');
         if (nextUrl && nextUrl.startsWith('/')) {

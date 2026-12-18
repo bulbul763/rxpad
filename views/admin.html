@@ -40,12 +40,18 @@
     <section class="stats-grid" id="admin-stats">
       <div class="stat-card"><div class="stat-label">Total Tenants</div><div class="stat-value" id="stat-total-tenants">—</div></div>
       <div class="stat-card"><div class="stat-label">Active Tenants</div><div class="stat-value" id="stat-active-tenants">—</div></div>
+      <div class="stat-card"><div class="stat-label">Pending Approval</div><div class="stat-value" id="stat-pending-tenants">—</div></div>
       <div class="stat-card"><div class="stat-label">Suspended</div><div class="stat-value" id="stat-suspended-tenants">—</div></div>
       <div class="stat-card"><div class="stat-label">Total Patients</div><div class="stat-value" id="stat-total-patients">—</div></div>
       <div class="stat-card"><div class="stat-label">Total Prescriptions</div><div class="stat-value" id="stat-total-rx">—</div></div>
       <div class="stat-card"><div class="stat-label">Rx Templates</div><div class="stat-value" id="stat-total-templates">—</div></div>
       <div class="stat-card"><div class="stat-label">Open Inquiries</div><div class="stat-value" id="stat-open-contacts">—</div></div>
     </section>
+
+    <div id="pending-approval-banner" class="alert alert-info hidden" style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+      <span id="pending-approval-text">Pending registrations awaiting approval.</span>
+      <button type="button" id="btn-filter-pending" class="btn btn-sm btn-primary">Review Pending</button>
+    </div>
 
     <div class="tab-bar">
       <button type="button" class="tab-btn active" data-tab="tenants">Tenants &amp; Users</button>
@@ -60,6 +66,7 @@
           <input type="text" id="tenant-search" placeholder="Search by doctor name, clinic, email, or tenant ID…" />
           <select id="tenant-filter">
             <option value="all">All Accounts</option>
+            <option value="pending">Pending Approval</option>
             <option value="active">Active Only</option>
             <option value="suspended">Suspended Only</option>
             <option value="admin">Admins Only</option>
@@ -202,6 +209,7 @@
             <label for="tm-status">Status</label>
             <select id="tm-status">
               <option value="active">Active</option>
+              <option value="pending">Pending Approval</option>
               <option value="suspended">Suspended</option>
             </select>
           </div>

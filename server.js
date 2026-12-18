@@ -322,6 +322,10 @@ async function requireAuthApi(req, res) {
     sendJson(res, 403, { error: 'Your tenant account has been suspended by an administrator.' });
     return null;
   }
+  if (ctx.pending) {
+    sendJson(res, 403, { error: 'Your account is pending administrator approval. Please wait until an admin confirms your profile.', pending: true });
+    return null;
+  }
   return ctx;
 }
 
@@ -372,7 +376,7 @@ async function handleApi(req, res, pathname) {
 
     await db.execute({
       sql: `INSERT INTO tenants (id, slug, email, full_name, clinic_name, phone, reg_number, password_hash, role, status, created_at, updated_at, last_login_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'user', 'active', ?, ?, ?)`,
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'user', 'pending', ?, ?, ?)`,
       args: [tenantId, slug, email, fullName, clinicName, phone, regNumber, hashPassword(password), now, now, now]
     });
 
@@ -384,7 +388,7 @@ async function handleApi(req, res, pathname) {
       email
     });
 
-    await writeAuditLog(db, tenantId, tenantId, 'tenant.registered', `New tenant registered: ${email}`);
+    await writeAuditLog(db, tenantId, tenantId, 'tenant.registered', `New tenant registered (pending admin approval): ${email}`);
 
     const token = await createSession(tenantId, req);
     setSessionCookie(res, token, req);
@@ -392,7 +396,8 @@ async function handleApi(req, res, pathname) {
     const createdRes = await db.execute({ sql: 'SELECT * FROM tenants WHERE id = ?', args: [tenantId] });
     return sendJson(res, 201, {
       user: sanitizeTenantRow(createdRes.rows[0]),
-      redirectTo: '/rx'
+      pending: true,
+      redirectTo: '/pending'
     });
   }
 
@@ -415,7 +420,7 @@ async function handleApi(req, res, pathname) {
       return sendJson(res, 401, { error: 'Invalid email or password.' });
     }
 
-    if (tenant.status !== 'active') {
+    if (tenant.status === 'suspended') {
       return sendJson(res, 403, { error: 'This tenant account is suspended. Contact your administrator.' });
     }
 
@@ -424,14 +429,23 @@ async function handleApi(req, res, pathname) {
       sql: 'UPDATE tenants SET last_login_at = ?, updated_at = ? WHERE id = ?',
       args: [now, now, tenant.id]
     });
-    await writeAuditLog(db, tenant.id, tenant.id, 'tenant.login', `Signed in: ${tenant.email}`);
+    await writeAuditLog(db, tenant.id, tenant.id, 'tenant.login', `Signed in (${tenant.status}): ${tenant.email}`);
 
     const token = await createSession(tenant.id, req);
     setSessionCookie(res, token, req);
 
     const user = sanitizeTenantRow({ ...tenant, last_login_at: now });
+    if (tenant.status === 'pending') {
+      return sendJson(res, 200, {
+        user,
+        pending: true,
+        redirectTo: '/pending'
+      });
+    }
+
     return sendJson(res, 200, {
       user,
+      pending: false,
       redirectTo: user.role === 'admin' ? '/admin' : '/rx'
     });
   }
@@ -455,8 +469,16 @@ async function handleApi(req, res, pathname) {
       clearSessionCookie(res, req);
       return sendJson(res, 200, { authenticated: false, suspended: true });
     }
+    if (ctx.pending) {
+      return sendJson(res, 200, {
+        authenticated: true,
+        pending: true,
+        user: ctx.user
+      });
+    }
     return sendJson(res, 200, {
       authenticated: true,
+      pending: false,
       user: ctx.user,
       effectiveTenant: ctx.effectiveTenant,
       impersonating: ctx.impersonating
@@ -775,6 +797,7 @@ async function handleApi(req, res, pathname) {
         sql: `SELECT
                 COUNT(*) AS total_tenants,
                 SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END) AS active_tenants,
+                SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) AS pending_tenants,
                 SUM(CASE WHEN status = 'suspended' THEN 1 ELSE 0 END) AS suspended_tenants,
                 SUM(CASE WHEN role = 'admin' THEN 1 ELSE 0 END) AS admin_count
               FROM tenants`,
@@ -813,6 +836,7 @@ async function handleApi(req, res, pathname) {
       stats: {
         totalTenants: Number(tRow.total_tenants || 0),
         activeTenants: Number(tRow.active_tenants || 0),
+        pendingTenants: Number(tRow.pending_tenants || 0),
         suspendedTenants: Number(tRow.suspended_tenants || 0),
         adminCount: Number(tRow.admin_count || 0),
         totalPatients: Number(pRes.rows[0]?.cnt || 0),
@@ -845,7 +869,7 @@ async function handleApi(req, res, pathname) {
               (SELECT COUNT(*) FROM prescriptions rx WHERE rx.tenant_id = t.id) AS rx_count,
               (SELECT COUNT(*) FROM tenant_kv kv WHERE kv.tenant_id = t.id AND kv.store = 'treatmentTemplates') AS template_count
             FROM tenants t
-            ORDER BY CASE WHEN t.role = 'admin' THEN 0 ELSE 1 END, t.created_at DESC`,
+            ORDER BY CASE WHEN t.role = 'admin' THEN 0 WHEN t.status = 'pending' THEN 1 ELSE 2 END, t.created_at DESC`,
       args: []
     });
 
@@ -871,7 +895,8 @@ async function handleApi(req, res, pathname) {
     const phone = String(body.phone || '').trim();
     const regNumber = String(body.regNumber || '').trim();
     const role = body.role === 'admin' ? 'admin' : 'user';
-    const status = body.status === 'suspended' ? 'suspended' : 'active';
+    const validStatuses = new Set(['pending', 'active', 'suspended']);
+    const status = validStatuses.has(body.status) ? body.status : 'active';
 
     if (!fullName) return sendJson(res, 400, { error: 'Full name is required.' });
     if (!isValidEmail(email)) return sendJson(res, 400, { error: 'Valid email is required.' });
@@ -927,7 +952,10 @@ async function handleApi(req, res, pathname) {
       const nextPhone = body.phone !== undefined ? String(body.phone).trim() : target.phone;
       const nextReg = body.regNumber !== undefined ? String(body.regNumber).trim() : target.reg_number;
       const nextRole = body.role !== undefined ? (body.role === 'admin' ? 'admin' : 'user') : target.role;
-      const nextStatus = body.status !== undefined ? (body.status === 'suspended' ? 'suspended' : 'active') : target.status;
+      const validStatuses = new Set(['pending', 'active', 'suspended']);
+      const nextStatus = body.status !== undefined
+        ? (validStatuses.has(body.status) ? body.status : target.status)
+        : target.status;
 
       if (!nextFullName) return sendJson(res, 400, { error: 'Full name cannot be empty.' });
       if (!isValidEmail(nextEmail)) return sendJson(res, 400, { error: 'Invalid email address.' });
@@ -952,11 +980,14 @@ async function handleApi(req, res, pathname) {
         await db.execute({ sql: 'DELETE FROM sessions WHERE tenant_id = ?', args: [targetId] });
       }
 
+      const auditAction = (target.status === 'pending' && nextStatus === 'active')
+        ? 'admin.tenant_approved'
+        : 'admin.tenant_updated';
       await writeAuditLog(
         db,
         ctx.user.id,
         targetId,
-        'admin.tenant_updated',
+        auditAction,
         `Updated ${nextEmail}: role=${nextRole}, status=${nextStatus}`
       );
 
@@ -1258,9 +1289,22 @@ async function handleRequest(req, res) {
     return sendFile(res, path.join(ROOT_DIR, 'views', 'privacy.html'), { 'Cache-Control': 'no-store' });
   }
 
+  if (pathname === '/pending' || pathname === '/pending-approval') {
+    const ctx = await getSessionContext(req);
+    if (!ctx || ctx.suspended) {
+      if (ctx?.suspended) clearSessionCookie(res, req);
+      return redirect(res, '/login');
+    }
+    if (!ctx.pending) {
+      return redirect(res, ctx.user.role === 'admin' ? '/admin' : '/rx');
+    }
+    return sendFile(res, path.join(ROOT_DIR, 'views', 'pending.html'), { 'Cache-Control': 'no-store' });
+  }
+
   if (pathname === '/login' || pathname === '/login.html') {
     const ctx = await getSessionContext(req);
     if (ctx && !ctx.suspended) {
+      if (ctx.pending) return redirect(res, '/pending');
       const next = urlObj.searchParams.get('next');
       if (next && next.startsWith('/')) return redirect(res, next);
       return redirect(res, ctx.user.role === 'admin' ? '/admin' : '/rx');
@@ -1271,7 +1315,7 @@ async function handleRequest(req, res) {
   if (pathname === '/register' || pathname === '/register.html') {
     const ctx = await getSessionContext(req);
     if (ctx && !ctx.suspended) {
-      return redirect(res, '/rx');
+      return redirect(res, ctx.pending ? '/pending' : '/rx');
     }
     return sendFile(res, path.join(ROOT_DIR, 'views', 'register.html'), { 'Cache-Control': 'no-store' });
   }
@@ -1286,6 +1330,9 @@ async function handleRequest(req, res) {
       if (ctx?.suspended) clearSessionCookie(res, req);
       return redirect(res, `/login?next=${encodeURIComponent(pathname)}`);
     }
+    if (ctx.pending) {
+      return redirect(res, '/pending');
+    }
     return sendFile(res, path.join(ROOT_DIR, 'views', 'app.html'), { 'Cache-Control': 'no-store' });
   }
 
@@ -1294,6 +1341,9 @@ async function handleRequest(req, res) {
     if (!ctx || ctx.suspended) {
       if (ctx?.suspended) clearSessionCookie(res, req);
       return redirect(res, `/login?next=${encodeURIComponent('/admin')}`);
+    }
+    if (ctx.pending) {
+      return redirect(res, '/pending');
     }
     if (ctx.user.role !== 'admin') {
       return redirect(res, '/rx');

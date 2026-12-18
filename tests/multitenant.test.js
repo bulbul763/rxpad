@@ -152,6 +152,9 @@ test('Multi-tenant registration, strict isolation, and independent sequences', a
     }
   });
   assert.equal(regA.status, 201);
+  assert.equal(regA.json.pending, true);
+  assert.equal(regA.json.redirectTo, '/pending');
+  assert.equal(regA.json.user.status, 'pending');
   assert.ok(regA.cookie);
   const cookieA = regA.cookie;
 
@@ -165,8 +168,55 @@ test('Multi-tenant registration, strict isolation, and independent sequences', a
     }
   });
   assert.equal(regB.status, 201);
+  assert.equal(regB.json.pending, true);
   assert.ok(regB.cookie);
   const cookieB = regB.cookie;
+
+  // Pending user sees /pending page, cannot open /rx or /api/db/*, and login directs to /pending
+  const pendingPage = await req('/pending', { cookie: cookieA });
+  assert.equal(pendingPage.status, 200);
+  assert.match(pendingPage.text, /Pending Admin Approval/);
+
+  const rxWhilePending = await req('/rx', { cookie: cookieA });
+  assert.equal(rxWhilePending.status, 302);
+  assert.equal(rxWhilePending.headers.get('location'), '/pending');
+
+  const apiWhilePending = await req('/api/db/bootstrap', { cookie: cookieA });
+  assert.equal(apiWhilePending.status, 403);
+  assert.equal(apiWhilePending.json.pending, true);
+
+  const loginWhilePending = await req('/api/auth/login', {
+    method: 'POST',
+    body: { email: 'alpha@clinic.com', password: 'password123' }
+  });
+  assert.equal(loginWhilePending.status, 200);
+  assert.equal(loginWhilePending.json.pending, true);
+  assert.equal(loginWhilePending.json.redirectTo, '/pending');
+
+  // Admin confirms / approves Tenant A and Tenant B
+  const adminLoginEarly = await req('/api/auth/login', {
+    method: 'POST',
+    body: { email: 'admin@rxpad.local', password: 'Admin@12345' }
+  });
+  assert.equal(adminLoginEarly.status, 200);
+  const adminEarlyCookie = adminLoginEarly.cookie;
+
+  const ovBefore = await req('/api/admin/overview', { cookie: adminEarlyCookie });
+  assert.equal(ovBefore.json.stats.pendingTenants, 2);
+
+  await req(`/api/admin/tenants/${regA.json.user.id}`, {
+    method: 'PATCH',
+    cookie: adminEarlyCookie,
+    body: { status: 'active' }
+  });
+  await req(`/api/admin/tenants/${regB.json.user.id}`, {
+    method: 'PATCH',
+    cookie: adminEarlyCookie,
+    body: { status: 'active' }
+  });
+
+  const ovAfter = await req('/api/admin/overview', { cookie: adminEarlyCookie });
+  assert.equal(ovAfter.json.stats.pendingTenants, 0);
 
   // Non-admin cannot access admin endpoints
   const forbidden = await req('/api/admin/tenants', { cookie: cookieA });

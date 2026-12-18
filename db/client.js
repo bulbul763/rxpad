@@ -95,7 +95,7 @@ async function initDatabase() {
         reg_number TEXT NOT NULL DEFAULT '',
         password_hash TEXT NOT NULL,
         role TEXT NOT NULL DEFAULT 'user' CHECK(role IN ('user', 'admin')),
-        status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active', 'suspended')),
+        status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'active', 'suspended')),
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL,
         last_login_at TEXT
@@ -210,6 +210,33 @@ async function initDatabase() {
       "ALTER TABLE contact_messages ADD COLUMN updated_at TEXT NOT NULL DEFAULT ''"
     ]) {
       try { await db.execute(alterSql); } catch {}
+    }
+
+    // Migrate existing tenants table CHECK constraint to allow 'pending' status
+    const tDef = await db.execute("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'tenants' LIMIT 1");
+    if (tDef.rows.length > 0 && !String(tDef.rows[0].sql || '').includes("'pending'")) {
+      await db.executeMultiple(`
+        PRAGMA foreign_keys = OFF;
+        CREATE TABLE tenants_new (
+          id TEXT PRIMARY KEY,
+          slug TEXT UNIQUE NOT NULL,
+          email TEXT UNIQUE NOT NULL,
+          full_name TEXT NOT NULL,
+          clinic_name TEXT NOT NULL DEFAULT '',
+          phone TEXT NOT NULL DEFAULT '',
+          reg_number TEXT NOT NULL DEFAULT '',
+          password_hash TEXT NOT NULL,
+          role TEXT NOT NULL DEFAULT 'user' CHECK(role IN ('user', 'admin')),
+          status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'active', 'suspended')),
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          last_login_at TEXT
+        );
+        INSERT INTO tenants_new SELECT id, slug, email, full_name, clinic_name, phone, reg_number, password_hash, role, status, created_at, updated_at, last_login_at FROM tenants;
+        DROP TABLE tenants;
+        ALTER TABLE tenants_new RENAME TO tenants;
+        PRAGMA foreign_keys = ON;
+      `);
     }
 
     await seedPlatformDefaults(db);

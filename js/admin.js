@@ -74,11 +74,23 @@ async function loadDashboard() {
   const s = overview.stats || {};
   document.getElementById('stat-total-tenants').textContent = s.totalTenants ?? 0;
   document.getElementById('stat-active-tenants').textContent = s.activeTenants ?? 0;
+  document.getElementById('stat-pending-tenants').textContent = s.pendingTenants ?? 0;
   document.getElementById('stat-suspended-tenants').textContent = s.suspendedTenants ?? 0;
   document.getElementById('stat-total-patients').textContent = s.totalPatients ?? 0;
   document.getElementById('stat-total-rx').textContent = s.totalPrescriptions ?? 0;
   document.getElementById('stat-total-templates').textContent = s.totalTemplates ?? 0;
   document.getElementById('stat-open-contacts').textContent = s.openContacts ?? 0;
+
+  const pendingBanner = document.getElementById('pending-approval-banner');
+  const pendingText = document.getElementById('pending-approval-text');
+  if (pendingBanner && pendingText) {
+    if (s.pendingTenants > 0) {
+      pendingText.textContent = `${s.pendingTenants} doctor registration${s.pendingTenants === 1 ? '' : 's'} pending admin approval.`;
+      pendingBanner.classList.remove('hidden');
+    } else {
+      pendingBanner.classList.add('hidden');
+    }
+  }
 
   const contactTabBtn = document.getElementById('tab-btn-contacts');
   if (contactTabBtn) {
@@ -122,6 +134,17 @@ function wireToolbar() {
   document.getElementById('tenant-search').addEventListener('input', renderTenantsTable);
   document.getElementById('tenant-filter').addEventListener('change', renderTenantsTable);
   document.getElementById('btn-open-create').addEventListener('click', () => openTenantModal(null));
+  const filterPendingBtn = document.getElementById('btn-filter-pending');
+  if (filterPendingBtn) {
+    filterPendingBtn.addEventListener('click', () => {
+      document.querySelectorAll('.tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === 'tenants'));
+      document.getElementById('tab-tenants').classList.remove('hidden');
+      document.getElementById('tab-contacts').classList.add('hidden');
+      document.getElementById('tab-audit').classList.add('hidden');
+      document.getElementById('tenant-filter').value = 'pending';
+      renderTenantsTable();
+    });
+  }
 
   document.getElementById('contact-search').addEventListener('input', renderContactsTable);
   document.getElementById('contact-status-filter').addEventListener('change', renderContactsTable);
@@ -133,6 +156,7 @@ function renderTenantsTable() {
   const filter = document.getElementById('tenant-filter').value;
 
   const filtered = allTenants.filter((t) => {
+    if (filter === 'pending' && t.status !== 'pending') return false;
     if (filter === 'active' && t.status !== 'active') return false;
     if (filter === 'suspended' && t.status !== 'suspended') return false;
     if (filter === 'admin' && t.role !== 'admin') return false;
@@ -169,17 +193,18 @@ function renderTenantsTable() {
           <div style="font-size:12px;color:var(--muted);">${esc(t.phone || 'No phone')}</div>
         </td>
         <td><span class="badge ${t.role === 'admin' ? 'badge-admin' : 'badge-user'}">${esc(t.role)}</span></td>
-        <td><span class="badge ${t.status === 'active' ? 'badge-active' : 'badge-suspended'}">${esc(t.status)}</span></td>
+        <td><span class="badge badge-${esc(t.status)}">${esc(t.status)}</span></td>
         <td><strong>${t.patientCount}</strong></td>
         <td><strong>${t.prescriptionCount}</strong></td>
         <td style="font-size:12px;color:var(--muted);">${esc(lastLogin)}</td>
         <td>
           <div class="row-actions">
+            ${t.status === 'pending' && !isSelf ? `<button type="button" class="btn btn-sm btn-primary act-toggle-status" data-id="${esc(t.id)}">Approve</button>` : ''}
             ${t.status === 'active' ? `<button type="button" class="btn btn-sm btn-primary act-impersonate" data-id="${esc(t.id)}" title="Open this tenant's RxPad workspace">Enter</button>` : ''}
             <button type="button" class="btn btn-sm act-inspect" data-id="${esc(t.id)}">Inspect</button>
             <button type="button" class="btn btn-sm act-edit" data-id="${esc(t.id)}">Edit</button>
             <button type="button" class="btn btn-sm act-reset-pwd" data-id="${esc(t.id)}">Password</button>
-            ${!isSelf ? `<button type="button" class="btn btn-sm act-toggle-status" data-id="${esc(t.id)}">${t.status === 'active' ? 'Suspend' : 'Activate'}</button>` : ''}
+            ${!isSelf && t.status !== 'pending' ? `<button type="button" class="btn btn-sm act-toggle-status" data-id="${esc(t.id)}">${t.status === 'active' ? 'Suspend' : 'Activate'}</button>` : ''}
             ${!isSelf ? `<button type="button" class="btn btn-sm btn-danger act-delete" data-id="${esc(t.id)}">Delete</button>` : ''}
           </div>
         </td>
@@ -527,7 +552,8 @@ async function toggleTenantStatus(tenantId) {
   const t = allTenants.find((x) => x.id === tenantId);
   if (!t) return;
   const nextStatus = t.status === 'active' ? 'suspended' : 'active';
-  if (!confirm(`${nextStatus === 'suspended' ? 'Suspend' : 'Activate'} tenant "${t.fullName}" (${t.email})?`)) return;
+  const verb = t.status === 'pending' ? 'Approve' : (nextStatus === 'suspended' ? 'Suspend' : 'Activate');
+  if (!confirm(`${verb} tenant "${t.fullName}" (${t.email})?`)) return;
   try {
     await api(`/api/admin/tenants/${encodeURIComponent(tenantId)}`, {
       method: 'PATCH',

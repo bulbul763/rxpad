@@ -427,6 +427,7 @@ a:hover { text-decoration: underline; }
   font-weight: 700;
 }
 .badge-active { background: var(--success-tint); color: var(--success); }
+.badge-pending { background: var(--warning-tint); color: var(--warning); }
 .badge-suspended { background: var(--danger-tint); color: var(--danger); }
 .badge-admin { background: var(--accent-tint); color: var(--accent); }
 .badge-user { background: var(--primary-tint); color: var(--primary-dark); }
